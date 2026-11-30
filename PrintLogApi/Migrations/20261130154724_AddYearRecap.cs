@@ -61,6 +61,7 @@ namespace PrintLogApi.Migrations
                     PublicSlug = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: true),
                     IsPublic = table.Column<bool>(type: "bit", nullable: false),
                     IsFinal = table.Column<bool>(type: "bit", nullable: false),
+                    IsWithdrawn = table.Column<bool>(type: "bit", nullable: false),
                     ComputedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
                     Version = table.Column<int>(type: "int", nullable: false)
                 },
@@ -87,6 +88,12 @@ namespace PrintLogApi.Migrations
                 column: "PublicSlug",
                 unique: true,
                 filter: "[PublicSlug] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_YearRecaps_Year",
+                table: "YearRecaps",
+                column: "Year")
+                .Annotation("SqlServer:Include", new[] { "UserId" });
         }
 
         /// <inheritdoc />

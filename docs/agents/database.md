@@ -55,6 +55,14 @@ index's filter (`CuraSettingsRetentionSqlServerTranslationTests`). A form opened
 upload gets a 404 from `GET /api/Cura/settings`, and a print created with an expired id still
 saves, just without slicer-plugin provenance (`ApplyProvenance`).
 
+`YearRecapJob` (Year in Prints, nightly at `YearRecap:RunHourUtc`) takes the next free start offset:
+fifteen minutes, after `PrinterPopularityJob` and `PendingUserDeletionJob` at five and the retention
+job at ten. A new job takes another offset rather than sharing one. It pauses `PerUserDelay`
+(100 ms) after each user and `BatchDelay` (5 s) after each batch, and stops after `MaxRunDuration`
+(30 min), resuming `ResumeAfter` (1 h) later with the least recently computed users. A run deletes
+only the rows of users it found ineligible, none at all after more than 50 (or 5%) failures, and
+withdraws rather than deletes a published row.
+
 ### Deactivated accounts are deleted by an in-process job
 
 `POST /api/Users/me/deactivate` only stamps `DeactivationDateTime`. `PendingUserDeletionJob`

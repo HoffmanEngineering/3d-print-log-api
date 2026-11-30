@@ -30,8 +30,15 @@ public class YearRecap
 
     public bool IsPublic { get; set; }
 
-    /// <summary>Set once the user's local year has ended; the job never rewrites the stats after that.</summary>
+    /// <summary>Set three days after the user's local year has ended; the job never rewrites the stats after that.</summary>
     public bool IsFinal { get; set; }
+
+    /// <summary>
+    /// The user no longer has a recap (every print of the year deleted), but the row was published,
+    /// so it is kept to hold <see cref="PublicSlug"/> and the user's choices. Hidden everywhere
+    /// (page, public link, email, community totals) until a later computation finds prints again.
+    /// </summary>
+    public bool IsWithdrawn { get; set; }
 
     public DateTimeOffset ComputedAt { get; set; }
 

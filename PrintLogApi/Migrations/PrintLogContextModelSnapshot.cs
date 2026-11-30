@@ -3452,6 +3452,9 @@ namespace PrintLogApi.Migrations
                     b.Property<bool>("IsPublic")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsWithdrawn")
+                        .HasColumnType("bit");
+
                     b.Property<string>("PersonaKey")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -3473,6 +3476,11 @@ namespace PrintLogApi.Migrations
                     b.HasIndex("PublicSlug")
                         .IsUnique()
                         .HasFilter("[PublicSlug] IS NOT NULL");
+
+                    b.HasIndex("Year")
+                        .HasDatabaseName("IX_YearRecaps_Year");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Year"), new[] { "UserId" });
 
                     b.ToTable("YearRecaps");
                 });

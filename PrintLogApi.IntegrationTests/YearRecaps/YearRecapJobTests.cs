@@ -16,7 +16,7 @@ public class YearRecapJobTests : IClassFixture<CustomWebApplicationFactory>
 
     private YearRecapJob Job(bool enabled, int year) => new(
         _factory.Services.GetRequiredService<IServiceScopeFactory>(),
-        Microsoft.Extensions.Options.Options.Create(new YearRecapOptions { Enabled = enabled, Year = year, BatchDelay = TimeSpan.Zero }),
+        Microsoft.Extensions.Options.Options.Create(new YearRecapOptions { Enabled = enabled, Year = year, BatchDelay = TimeSpan.Zero, PerUserDelay = TimeSpan.Zero }),
         TimeProvider.System,
         NullLogger<YearRecapJob>.Instance);
 
@@ -31,11 +31,11 @@ public class YearRecapJobTests : IClassFixture<CustomWebApplicationFactory>
 
     [Fact]
     public async Task Disabled_DoesNothing()
-        => Assert.False(await Job(false, 2041).RunIfDueAsync(new DateTimeOffset(2041, 12, 10, 9, 0, 0, TimeSpan.Zero), firstTick: true, Ct));
+        => Assert.Null(await Job(false, 2041).RunIfDueAsync(new DateTimeOffset(2041, 12, 10, 9, 0, 0, TimeSpan.Zero), firstTick: true, Ct));
 
     [Fact]
     public async Task FirstTick_RunsWhenNoRunYet()
-        => Assert.True(await Job(true, 2042).RunIfDueAsync(new DateTimeOffset(2042, 12, 10, 9, 0, 0, TimeSpan.Zero), firstTick: true, Ct));
+        => Assert.NotNull(await Job(true, 2042).RunIfDueAsync(new DateTimeOffset(2042, 12, 10, 9, 0, 0, TimeSpan.Zero), firstTick: true, Ct));
 
     [Fact]
     public async Task FirstTick_SkipsWhenAlreadyRanTodayUtc()
@@ -43,8 +43,8 @@ public class YearRecapJobTests : IClassFixture<CustomWebApplicationFactory>
         var now = new DateTimeOffset(2043, 12, 10, 15, 0, 0, TimeSpan.Zero);
         await SetCommunityAsync(2043, now.AddHours(-6), final: false);
 
-        Assert.False(await Job(true, 2043).RunIfDueAsync(now, firstTick: true, Ct));
-        Assert.True(await Job(true, 2043).RunIfDueAsync(now, firstTick: false, Ct));
+        Assert.Null(await Job(true, 2043).RunIfDueAsync(now, firstTick: true, Ct));
+        Assert.NotNull(await Job(true, 2043).RunIfDueAsync(now, firstTick: false, Ct));
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public class YearRecapJobTests : IClassFixture<CustomWebApplicationFactory>
         var now = new DateTimeOffset(2044, 12, 10, 1, 0, 0, TimeSpan.Zero);
         await SetCommunityAsync(2044, now.AddHours(-2), final: false);
 
-        Assert.True(await Job(true, 2044).RunIfDueAsync(now, firstTick: true, Ct));
+        Assert.NotNull(await Job(true, 2044).RunIfDueAsync(now, firstTick: true, Ct));
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public class YearRecapJobTests : IClassFixture<CustomWebApplicationFactory>
         var now = new DateTimeOffset(2046, 1, 5, 9, 0, 0, TimeSpan.Zero);
         await SetCommunityAsync(2045, now.AddDays(-3), final: true);
 
-        Assert.False(await Job(true, 2045).RunIfDueAsync(now, firstTick: false, Ct));
+        Assert.Null(await Job(true, 2045).RunIfDueAsync(now, firstTick: false, Ct));
     }
 
     [Theory]

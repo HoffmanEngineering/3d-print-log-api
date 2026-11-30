@@ -1133,6 +1133,12 @@ public class PrintLogContext : DbContext
             .HasIndex(r => r.PublicSlug)
             .IsUnique()
             .HasFilter("[PublicSlug] IS NOT NULL");
+        // The job, the community totals and the email campaign all read a whole year; the primary
+        // key leads with UserId, so without this each would scan the table.
+        modelBuilder.Entity<YearRecap>()
+            .HasIndex(r => r.Year)
+            .IncludeProperties(r => r.UserId)
+            .HasDatabaseName("IX_YearRecaps_Year");
         modelBuilder.Entity<YearRecap>()
             .HasOne(r => r.User)
             .WithMany()
