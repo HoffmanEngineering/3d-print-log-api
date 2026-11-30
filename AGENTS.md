@@ -298,5 +298,5 @@ GitHub Actions, and the triggers differ in a way that matters:
 - `deploy.yml` — **only on pushing a `v*` tag**. Merging to `main` does not release; tag a commit
   to deploy it.
 
-Everything else about releases (the migration bundle, `WEBSITE_RUN_FROM_PACKAGE`, the readiness
-wait) is in `docs/agents/deployment.md`.
+Everything else about releases (the migration bundle, the temporary SQL firewall rule and its Azure
+identity, `WEBSITE_RUN_FROM_PACKAGE`, the readiness wait) is in `docs/agents/deployment.md`.
