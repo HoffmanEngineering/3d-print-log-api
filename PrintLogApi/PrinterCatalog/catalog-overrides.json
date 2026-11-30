@@ -59,6 +59,30 @@
     "defaultSlotCount": 4,
     "note": "OrcaSlicer machine profiles carry no filament diameter or heated bed; set from the manufacturer's spec page. Slots: AMS, 4."
   },
+  "bambu-lab-h3c": {
+    "make": "Bambu Lab",
+    "model": "H3C",
+    "technology": "FFF",
+    "bedWidthMm": 330,
+    "bedDepthMm": 320,
+    "bedHeightMm": 325,
+    "nozzleOptionsMm": [
+      0.2,
+      0.4,
+      0.6,
+      0.8
+    ],
+    "defaultNozzleMm": 0.4,
+    "filamentDiameterMm": 1.75,
+    "hasHeatedBed": true,
+    "hasHeatedChamber": true,
+    "extruderCount": 9,
+    "defaultSlotCount": 9,
+    "aliases": [
+      "H3C AMS Combo"
+    ],
+    "note": "Whole entry ahead of OrcaSlicer support (2026-11); an Orca 'Bambu Lab H3C' profile adopts this id. From Bambu's H3C spec page and FAQ: 330 x 320 x 325 mm, 0.4 mm included, 0.2-0.8 mm supported, 120 C bed, active chamber heating to 65 C. Nine SwapTek PrintTools (eight 1.75 mm, one 2.85 mm TPU in position 8). Slots: AMS 3H, 9, one per PrintTool. Kinematics not stated by Bambu."
+  },
   "bambu-lab-p1p": {
     "filamentDiameterMm": 1.75,
     "hasHeatedBed": true,
@@ -85,6 +109,28 @@
     ],
     "featured": 5,
     "note": "OrcaSlicer machine profiles carry no filament diameter or heated bed; set from the manufacturer's spec page. Slots: AMS 2 Pro, 4."
+  },
+  "bambu-lab-p3c": {
+    "make": "Bambu Lab",
+    "model": "P3C",
+    "technology": "FFF",
+    "bedWidthMm": 256,
+    "bedDepthMm": 256,
+    "bedHeightMm": 260,
+    "nozzleOptionsMm": [
+      0.2,
+      0.4,
+      0.6,
+      0.8
+    ],
+    "defaultNozzleMm": 0.4,
+    "filamentDiameterMm": 1.75,
+    "hasHeatedBed": true,
+    "hasHeatedChamber": false,
+    "extruderCount": 5,
+    "defaultSlotCount": 5,
+    "kinematics": "corexy",
+    "note": "Whole entry ahead of OrcaSlicer support (2026-11); an Orca 'Bambu Lab P3C' profile adopts this id. From Bambu's P3C spec page, FAQ and wiki: 256 x 256 x 260 mm, CoreXY, 0.4 mm included, 0.2-0.8 mm supported, 110 C bed, enclosed with no active chamber heating. Seven SwapTek tool slots with five PrintTools installed. Slots: 5, one per installed PrintTool; the AMS 3P holds 7 spools, usable once two more PrintTools are added."
   },
   "bambu-lab-x1": {
     "filamentDiameterMm": 1.75,

@@ -171,14 +171,20 @@ public partial class PrinterCatalogGoldenTests
         && entry.ContainsKey(field)
         && entry["note"]?.GetValue<string>() is { Length: > 0 };
 
-    /// <summary>Every Bambu Lab printer takes an AMS (or AMS lite), 4 slots.</summary>
+    /// <summary>
+    /// Every Bambu Lab printer takes an AMS (or AMS lite), 4 slots, except the tool changers
+    /// (H3C, P3C), which have one slot per PrintTool.
+    /// </summary>
     [Fact]
-    public void EveryBambuLabModel_HasTheAmsFourSlots()
+    public void EveryBambuLabModel_HasTheAmsFourSlots_OrOnePerToolOnAToolChanger()
     {
+        string[] toolChangers = ["bambu-lab-h3c", "bambu-lab-p3c"];
         var bambu = Catalog.Models.Where(m => m.Make == "Bambu Lab").ToList();
 
         Assert.NotEmpty(bambu);
-        Assert.All(bambu, m => Assert.True(m.DefaultSlotCount == 4, $"{m.Id}: {m.DefaultSlotCount}"));
+        Assert.All(bambu, m => Assert.True(
+            toolChangers.Contains(m.Id) ? m.DefaultSlotCount == m.ExtruderCount : m.DefaultSlotCount == 4,
+            $"{m.Id}: {m.DefaultSlotCount} slots, {m.ExtruderCount} extruders"));
     }
 
     [Fact]

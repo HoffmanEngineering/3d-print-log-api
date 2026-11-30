@@ -1,6 +1,6 @@
 {
-  "version": "8a9a705aa59e94a2c82159c3d00f87b9b7895d16cafe9488036dc1a3ea53cb5d",
-  "generatedAt": "2026-10-18T23:01:16.9660737+00:00",
+  "version": "d22a13ececcf9b8a5c31ab93cd7a857842ecec6e0ec683febc57b05f1b7a3ab0",
+  "generatedAt": "2026-11-30T17:52:56.0057887+00:00",
   "attribution": "Printer specifications derived from Ultimaker Cura (LGPL-3.0) and OrcaSlicer (AGPL-3.0) printer profiles.",
   "sources": [
     {
@@ -2645,6 +2645,43 @@
       }
     },
     {
+      "id": "bambu-lab-h3c",
+      "make": "Bambu Lab",
+      "model": "H3C",
+      "aliases": [
+        "H3C AMS Combo"
+      ],
+      "technology": "FFF",
+      "bedWidthMm": 330,
+      "bedDepthMm": 320,
+      "bedHeightMm": 325,
+      "nozzleOptionsMm": [
+        0.2,
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "filamentDiameterMm": 1.75,
+      "hasHeatedBed": true,
+      "hasHeatedChamber": true,
+      "extruderCount": 9,
+      "defaultSlotCount": 9,
+      "sources": {
+        "bedDepthMm": "override",
+        "bedHeightMm": "override",
+        "bedWidthMm": "override",
+        "defaultNozzleMm": "override",
+        "defaultSlotCount": "override",
+        "extruderCount": "override",
+        "filamentDiameterMm": "override",
+        "hasHeatedBed": "override",
+        "hasHeatedChamber": "override",
+        "nozzleOptionsMm": "override",
+        "technology": "override"
+      }
+    },
+    {
       "id": "bambu-lab-p1p",
       "sourceKeys": [
         "orca:BBL/Bambu Lab P1P"
@@ -2758,6 +2795,42 @@
         "hasHeatedBed": "override",
         "kinematics": "orca",
         "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "bambu-lab-p3c",
+      "make": "Bambu Lab",
+      "model": "P3C",
+      "technology": "FFF",
+      "bedWidthMm": 256,
+      "bedDepthMm": 256,
+      "bedHeightMm": 260,
+      "nozzleOptionsMm": [
+        0.2,
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "filamentDiameterMm": 1.75,
+      "hasHeatedBed": true,
+      "hasHeatedChamber": false,
+      "extruderCount": 5,
+      "defaultSlotCount": 5,
+      "kinematics": "corexy",
+      "sources": {
+        "bedDepthMm": "override",
+        "bedHeightMm": "override",
+        "bedWidthMm": "override",
+        "defaultNozzleMm": "override",
+        "defaultSlotCount": "override",
+        "extruderCount": "override",
+        "filamentDiameterMm": "override",
+        "hasHeatedBed": "override",
+        "hasHeatedChamber": "override",
+        "kinematics": "override",
+        "nozzleOptionsMm": "override",
+        "technology": "override"
       }
     },
     {
