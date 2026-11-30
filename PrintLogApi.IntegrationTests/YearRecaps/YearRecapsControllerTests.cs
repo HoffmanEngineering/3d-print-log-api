@@ -103,6 +103,39 @@ public class YearRecapsControllerTests : IClassFixture<YearRecapClockFactory>
         Assert.Equal(first.Version, second.Version);
     }
 
+    [Fact]
+    public async Task Get_RefreshesANonFinalRowOlderThanADay()
+    {
+        var (user, printer, _) = await UserWithPrintsAsync(At(3, 1));
+        Assert.Equal(1, (await GetAsync(user)).Stats.PrintCount);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            await CampaignTestData.PrintAsync(scope.ServiceProvider.GetRequiredService<PrintLogContext>(), user.Id, printer.Id, At(4, 1));
+        }
+
+        _factory.Clock.SetUtcNow(YearRecapClockFactory.Pinned.AddHours(23));
+        Assert.Equal(1, (await GetAsync(user)).Stats.PrintCount);
+
+        _factory.Clock.SetUtcNow(YearRecapClockFactory.Pinned.AddHours(24));
+        Assert.Equal(2, (await GetAsync(user)).Stats.PrintCount);
+    }
+
+    [Fact]
+    public async Task Disabled_EveryRecapEndpointIs404_AndNothingIsComputed()
+    {
+        var (user, _, _) = await UserWithPrintsAsync(At(3, 1));
+        using var disabled = _factory.WithWebHostBuilder(b => b.ConfigureAppConfiguration(c =>
+            c.AddInMemoryCollection(new Dictionary<string, string?> { ["YearRecap:Enabled"] = "false" })));
+        var client = disabled.CreateClient();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(As(user, HttpMethod.Get, "/api/YearRecaps/2026"), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(As(user, HttpMethod.Put, "/api/YearRecaps/2026/visibility", new { isPublic = true }), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(As(user, HttpMethod.Put, "/api/YearRecaps/2026/featured-print", new { printId = (long?)null }), Ct)).StatusCode);
+
+        using var scope = _factory.Services.CreateScope();
+        Assert.False(await scope.ServiceProvider.GetRequiredService<PrintLogContext>().YearRecaps.AnyAsync(r => r.UserId == user.Id, Ct));
+    }
+
     // The UI banner asks on prints-list and analytics visits: a user with no prints in the year
     // must cost an EXISTS query, not a calculator run, on every one of them.
     [Fact]

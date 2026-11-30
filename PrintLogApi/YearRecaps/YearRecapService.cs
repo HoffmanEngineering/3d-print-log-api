@@ -124,12 +124,21 @@ public sealed class YearRecapService(
     /// The stored snapshot, else (for the configured year only) one computed now. Tracked, so the
     /// write endpoints can change it.
     /// </summary>
+    /// <summary>
+    /// The caller's row for <paramref name="year"/>: null while the feature is off, for a withdrawn
+    /// row, or when there is none. Only the configured year is computed (or refreshed) on request.
+    /// </summary>
     internal async Task<YearRecap?> LoadOrComputeAsync(long userId, int year, DateTimeOffset now, CancellationToken ct)
     {
-        var row = await db.YearRecaps.SingleOrDefaultAsync(r => r.UserId == userId && r.Year == year, ct);
-        if (row is not null || year != options.Value.Year)
+        var settings = options.Value;
+        if (!settings.Enabled)
         {
-            return row;
+            return null;
+        }
+
+        if (year != settings.Year)
+        {
+            return await db.YearRecaps.SingleOrDefaultAsync(r => r.UserId == userId && r.Year == year && !r.IsWithdrawn, ct);
         }
 
         return await snapshots.ComputeOneAsync(userId, year, now, ct);

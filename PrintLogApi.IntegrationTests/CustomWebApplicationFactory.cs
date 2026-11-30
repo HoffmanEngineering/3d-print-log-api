@@ -105,6 +105,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Startup>
                 // so without this override the policy would pin "Bearer" and 403 every
                 // authenticated test that touches it.
                 ["Auth:InteractiveScheme"] = TestAuthHandler.AuthenticationScheme,
+                // The recap endpoints answer 404 while the feature is off; the nightly job is
+                // removed below, so this switches on only the endpoints.
+                ["YearRecap:Enabled"] = "true",
             }));
 
         builder.ConfigureServices(services =>
