@@ -636,6 +636,7 @@ public class UserDeletionService : IUserDeletionService
             await _context.PrintGoals
                 .Where(g => g.UserId == userId)
                 .ExecuteDeleteAsync();
+            await DeleteYearRecapImagesAsync(userId);
 
             // Delete achievements. The FK cascades too; deleting explicitly keeps this method the
             // one place that lists everything a user owns.
@@ -755,6 +756,34 @@ public class UserDeletionService : IUserDeletionService
         catch (Stripe.StripeException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// The user's rendered Year in Prints share images. Their names hold a hash of what they show,
+    /// so they are found by the <c>{userId}/</c> prefix (listed by the storage service, not the
+    /// whole container) rather than from a row. Best effort, as for the other blobs: a failure is
+    /// logged and the deletion carries on.
+    /// </summary>
+    private async Task DeleteYearRecapImagesAsync(long userId)
+    {
+        var prefix = $"{userId.ToString(CultureInfo.InvariantCulture)}/";
+        try
+        {
+            var names = new List<string>();
+            await foreach (var blob in _blobStorageService.ListBlobsAsync(YearRecaps.YearRecapImageStore.Container, prefix))
+            {
+                names.Add(blob.Name);
+            }
+
+            foreach (var name in names)
+            {
+                await _blobStorageService.DeleteBlobAsync(YearRecaps.YearRecapImageStore.Container, name);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to delete year recap images for user {UserId} during user deletion; continuing", userId);
         }
     }
 

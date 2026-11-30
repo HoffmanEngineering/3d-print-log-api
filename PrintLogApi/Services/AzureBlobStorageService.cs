@@ -39,16 +39,24 @@ public class AzureBlobStorageService : IBlobStorageService
         => UploadCoreAsync(containerName, blobName, stream, metadata);
 
     /// <summary>Every blob in a container, with its metadata; nothing when the container does not exist.</summary>
-    public async IAsyncEnumerable<StoredBlob> ListBlobsAsync(
+    public IAsyncEnumerable<StoredBlob> ListBlobsAsync(string containerName, CancellationToken cancellationToken = default)
+        => ListCoreAsync(containerName, prefix: null, cancellationToken);
+
+    /// <summary>The blobs whose names start with <paramref name="prefix"/>, filtered by the storage service.</summary>
+    public IAsyncEnumerable<StoredBlob> ListBlobsAsync(string containerName, string prefix, CancellationToken cancellationToken = default)
+        => ListCoreAsync(containerName, prefix, cancellationToken);
+
+    private async IAsyncEnumerable<StoredBlob> ListCoreAsync(
         string containerName,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        string? prefix,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var containerClient = _blobServiceClient.GetBlobContainerClient(containerName);
         if (!await containerClient.ExistsAsync(cancellationToken))
             yield break;
 
         await foreach (var item in containerClient.GetBlobsAsync(
-            new GetBlobsOptions { Traits = BlobTraits.Metadata }, cancellationToken))
+            new GetBlobsOptions { Traits = BlobTraits.Metadata, Prefix = prefix }, cancellationToken))
         {
             yield return new StoredBlob(
                 item.Name,

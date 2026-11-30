@@ -56,6 +56,24 @@ public interface IBlobStorageService
     IAsyncEnumerable<StoredBlob> ListBlobsAsync(string containerName, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The blobs whose names start with <paramref name="prefix"/>. Azure filters on the server; this
+    /// default (for test doubles) filters the full listing.
+    /// </summary>
+    async IAsyncEnumerable<StoredBlob> ListBlobsAsync(
+        string containerName,
+        string prefix,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await foreach (var blob in ListBlobsAsync(containerName, cancellationToken))
+        {
+            if (blob.Name.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                yield return blob;
+            }
+        }
+    }
+
+    /// <summary>
     /// Generates a time-limited SAS URL that allows a client to PUT a file directly to Azure Blob Storage.
     /// </summary>
     Task<Uri> GenerateSasUploadUrlAsync(string containerName, string blobName, TimeSpan expiry);
