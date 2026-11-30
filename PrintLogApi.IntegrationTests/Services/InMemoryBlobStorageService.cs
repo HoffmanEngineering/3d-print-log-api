@@ -1,4 +1,5 @@
-﻿using PrintLogApi.Services;
+﻿using System.Collections.Concurrent;
+using PrintLogApi.Services;
 
 namespace PrintLogApi.IntegrationTests;
 
@@ -145,6 +146,9 @@ public class InMemoryBlobStorageService : IBlobStorageService
     /// <summary>How many times <see cref="OpenReadAsync"/> was called.</summary>
     public int OpenReadCount { get; private set; }
 
+    /// <summary>Every <c>container/blob</c> path <see cref="OpenReadAsync"/> was asked for, found or not.</summary>
+    public ConcurrentQueue<string> OpenedPaths { get; } = new();
+
     /// <summary>
     /// Opens a blob from in-memory storage, forward-only unless <paramref name="seekable"/>, as
     /// the Azure implementation's single streaming download is.
@@ -153,6 +157,7 @@ public class InMemoryBlobStorageService : IBlobStorageService
         string containerName, string blobName, bool seekable, CancellationToken cancellationToken = default)
     {
         OpenReadCount++;
+        OpenedPaths.Enqueue($"{containerName}/{blobName}");
         if (!Blobs.TryGetValue($"{containerName}/{blobName}", out var bytes))
             return Task.FromResult<BlobContent?>(null);
 

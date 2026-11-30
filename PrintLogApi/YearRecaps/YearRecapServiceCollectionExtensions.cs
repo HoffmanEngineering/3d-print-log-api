@@ -16,6 +16,7 @@ public static class YearRecapServiceCollectionExtensions
         services.AddScoped<YearRecapService>();
         services.AddScoped<PrintGoalService>();
         services.AddScoped<PublicYearRecapService>();
+        services.AddScoped<YearRecapImageStore>();
         services.AddHostedService<YearRecapJob>();
         return services;
     }

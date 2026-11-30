@@ -15,7 +15,12 @@ namespace PrintLogApi.Controllers;
 [Route("api/YearRecaps")]
 [ApiController]
 [Authorize]
-public class YearRecapsController(YearRecapService recaps, PublicYearRecapService publicRecaps, IConfiguration configuration) : ControllerBase
+public class YearRecapsController(
+    YearRecapService recaps,
+    PublicYearRecapService publicRecaps,
+    YearRecapImageStore images,
+    TimeProvider timeProvider,
+    IConfiguration configuration) : ControllerBase
 {
     /// <summary>How long a shared cache may keep a public recap or its metadata: the bound on how long one made private stays visible there.</summary>
     public static readonly TimeSpan PublicMaxAge = TimeSpan.FromMinutes(5);
@@ -126,6 +131,66 @@ public class YearRecapsController(YearRecapService recaps, PublicYearRecapServic
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<SeoMetadataDto>> GetPublicSeo(string slug, CancellationToken ct)
         => PublicResponse(await publicRecaps.SeoAsync(slug, ApiBaseUrl(), ct));
+
+    /// <summary>
+    /// Get the current user's 1080×1920 story image (PNG): persona, headline stats, palette and the
+    /// print of the year whatever its visibility. Rendered on first request, then cached.
+    /// </summary>
+    /// <param name="year">The calendar year, in the user's time zone.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="200">The PNG.</response>
+    /// <response code="401">Returned if the user is not authenticated.</response>
+    /// <response code="404">The user has no recap for that year.</response>
+    [HttpGet("{year:int}/story-image")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [MediaEndpoint]
+    public async Task<IActionResult> GetStoryImage(int year, CancellationToken ct)
+    {
+        if (User.GetUserId() is not { } userId)
+        {
+            return Unauthorized();
+        }
+
+        if (await recaps.LoadOrComputeAsync(userId, year, timeProvider.GetUtcNow(), ct) is not { } recap)
+        {
+            return NotFound();
+        }
+
+        var image = await images.GetOrCreateAsync(recap, RecapImageKind.Story, forPublic: false, ct);
+        Response.GetTypedHeaders().CacheControl = new CacheControlHeaderValue { Private = true, MaxAge = PublicMaxAge };
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(image, YearRecapImageStore.ContentType(RecapImageKind.Story), $"{year}-in-prints.png");
+    }
+
+    /// <summary>
+    /// Get the 1200×630 link-preview image (JPEG) of a public recap. Shows the print of the year
+    /// only when that print is Public. The <c>?v=</c> from <c>/seo</c> busts preview caches and is
+    /// otherwise ignored.
+    /// </summary>
+    /// <param name="slug">The public link's slug.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="200">The JPEG.</response>
+    /// <response code="404">No public recap has that slug (missing and private look the same).</response>
+    [HttpGet("public/{slug}/social-image")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [MediaEndpoint]
+    public async Task<IActionResult> GetSocialImage(string slug, CancellationToken ct)
+    {
+        if (await publicRecaps.FindAsync(slug, ct) is not { } recap)
+        {
+            return NotFound();
+        }
+
+        var image = await images.GetOrCreateAsync(recap.Row, RecapImageKind.Social, forPublic: true, ct);
+        // The hour bounds how long a recap made private stays in shared caches, as for print images.
+        Response.GetTypedHeaders().CacheControl = new CacheControlHeaderValue { Public = true, MaxAge = ImageFileResult.SharedMaxAge };
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(image, YearRecapImageStore.ContentType(RecapImageKind.Social));
+    }
 
     private ActionResult<T> PublicResponse<T>(T? body)
         where T : class

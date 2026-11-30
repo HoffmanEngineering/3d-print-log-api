@@ -97,4 +97,12 @@
     <EmbeddedResource Include="PrinterCatalog\printer-catalog.json" LogicalName="PrintLogApi.PrinterCatalog.printer-catalog.json" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Year in Prints share images (YearRecapImageRenderer): the brand font (Roboto, OFL-1.1,
+         license beside it) and the persona art, read from the assembly. Logical names pinned. -->
+    <EmbeddedResource Include="Assets\Fonts\*.ttf" LogicalName="PrintLogApi.Assets.Fonts.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\YearRecap\personas\*.png" LogicalName="PrintLogApi.Assets.YearRecap.personas.%(Filename)%(Extension)" />
+    <None Include="Assets\Fonts\Roboto-OFL.txt" />
+  </ItemGroup>
+
 </Project>
