@@ -203,3 +203,39 @@ computes.
 
 Set `Email__Enabled=false`. Pending rows stay pending and resume when it is turned back on,
 unless they pass their expiry first (they then end as `Skipped(expired)`).
+
+## Year recap
+
+Year in Prints snapshots are written by `YearRecapJob`, not by the email pipeline, but the
+year-recap email reads them, so they are run from here.
+
+**Turning it on.** Set `YearRecap__Enabled=true` in App Service (it ships `false`).
+`YearRecap__Year` is the year computed (default 2026). The first run starts five minutes after the
+app starts, unless a run already completed that UTC day. Later runs happen daily at
+`YearRecap__RunHourUtc` (default 9). Each run computes users in batches of `YearRecap__BatchSize`
+(200), with `YearRecap__BatchDelay` (2 s) between batches. A user whose local year has ended gets
+a final snapshot, which later runs leave alone. The job stops once the year's community row is
+final (Jan 1 12:00 UTC of the next year, or later).
+
+**Checking a run.** Application Insights logs `Year recap run wrote {Count} users ({Failed} failed)
+for {Year}` at the end of each run. A failed user is logged as `Year recap failed for user
+{UserId}`, and the run carries on.
+
+**Totals for the video.** The community row holds the platform totals and the persona
+distribution:
+
+```sql
+SELECT StatsJson, EligibleUsers, ComputedAt, IsFinal FROM YearRecapCommunities WHERE Year = 2026;
+```
+
+**Persona check after the first run** (spec §6). If any persona other than `maker` holds more
+than 40% of non-light users, raise that rule's threshold in `PersonaRules` and ship a patch
+release:
+
+```sql
+SELECT PersonaKey, COUNT(*) FROM YearRecaps WHERE Year = 2026 GROUP BY PersonaKey;
+-- Non-light users only (light = 1 to 4 prints):
+SELECT PersonaKey, COUNT(*) FROM YearRecaps
+WHERE Year = 2026 AND JSON_VALUE(StatsJson, '$.isLight') = 'false'
+GROUP BY PersonaKey;
+```
