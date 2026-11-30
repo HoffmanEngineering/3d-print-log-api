@@ -8,12 +8,12 @@ namespace PrintLogApi.Email.Campaigns;
 
 /// <summary>
 /// Test sends of the year recap (<c>Email:Campaigns:year_recap:TestSend</c>): while on, each
-/// allow-listed user with a recap gets the email now, as the configured variant (or their own),
+/// user in <see cref="YearRecapTestSendOptions.UserIds"/> with a recap gets the email now, as the configured variant (or their own),
 /// under its own period key <c>{year}-test-{variant}-{yyyyMMddHHmm}</c>, at most once an hour per
 /// variant. It is a campaign of its own, so the real <see cref="YearRecapCampaign"/> and its
 /// <c>2026</c> key are never touched; it neither counts toward nor waits for the frequency cap and
 /// skips the holdout, so a test never delays or replaces the real send. Nothing is queued while
-/// <see cref="EmailOptions.AllowListUserIds"/> is empty.
+/// the list is empty.
 /// </summary>
 public sealed class YearRecapTestCampaign(
     PrintLogContext db,
@@ -52,17 +52,17 @@ public sealed class YearRecapTestCampaign(
 
     public async Task<IReadOnlyList<DueEmail>> FindDueAsync(DateTimeOffset now, CancellationToken ct)
     {
-        var allowList = options.Value.AllowListUserIds;
-        if (TestSend is not { Enabled: true } test || allowList.Length == 0)
+        if (TestSend is not { Enabled: true, UserIds.Length: > 0 } test)
         {
             return [];
         }
 
+        var testUsers = test.UserIds;
         var year = recapOptions.Value.Year;
         var prefix = $"{year.ToString(CultureInfo.InvariantCulture)}{KeyMarker}{VariantName(test.Variant)}-";
         var since = now - RepeatAfter;
         var userIds = await db.YearRecaps.AsNoTracking()
-            .Where(r => r.Year == year && !r.IsWithdrawn && allowList.Contains(r.UserId)
+            .Where(r => r.Year == year && !r.IsWithdrawn && testUsers.Contains(r.UserId)
                 && !db.EmailOutbox.Any(o => o.UserId == r.UserId && o.Campaign == CampaignName && o.PeriodKey.StartsWith(prefix) && o.CreatedAt >= since))
             .Select(r => r.UserId)
             .ToListAsync(ct);

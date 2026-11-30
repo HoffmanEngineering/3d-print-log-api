@@ -154,6 +154,13 @@ public sealed class YearRecapTestSendOptions
 {
     public bool Enabled { get; set; }
 
+    /// <summary>
+    /// Who gets the test (<c>..._TestSend__UserIds__0</c>). Its own list, not
+    /// <see cref="EmailOptions.AllowListUserIds"/>, which would hold every other user's email
+    /// while it is set. Empty sends nothing.
+    /// </summary>
+    public long[] UserIds { get; set; } = [];
+
     /// <summary>The variant to send; null sends each user the one they would get.</summary>
     public Campaigns.YearRecapVariant? Variant { get; set; }
 }

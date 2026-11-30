@@ -330,11 +330,10 @@ public class YearRecapCampaignTests : IClassFixture<CustomWebApplicationFactory>
 
     // ---------- test sends (review item 3) ----------
 
-    private static EmailOptions TestSendOptions(long[] allowList, YearRecapVariant? variant, bool enabled = true)
+    private static EmailOptions TestSendOptions(long[] testUsers, YearRecapVariant? variant, bool enabled = true)
     {
         var options = Options(new DateOnly(2026, 12, 15));
-        options.AllowListUserIds = allowList;
-        options.Campaigns[EmailOptions.CampaignKey(YearRecapCampaign.CampaignName)].TestSend = new YearRecapTestSendOptions { Enabled = enabled, Variant = variant };
+        options.Campaigns[EmailOptions.CampaignKey(YearRecapCampaign.CampaignName)].TestSend = new YearRecapTestSendOptions { Enabled = enabled, UserIds = testUsers, Variant = variant };
         return options;
     }
 
@@ -358,7 +357,7 @@ public class YearRecapCampaignTests : IClassFixture<CustomWebApplicationFactory>
     private static readonly DateTimeOffset TestNow = new(2026, 12, 1, 15, 30, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task TestSend_QueuesOnlyAllowListedUsers_NowAndUnderATestKey()
+    public async Task TestSend_QueuesOnlyTheTestUsers_NowAndUnderATestKey()
     {
         var chris = await SeedAsync();
         var someoneElse = await SeedAsync();
@@ -376,7 +375,7 @@ public class YearRecapCampaignTests : IClassFixture<CustomWebApplicationFactory>
     }
 
     [Fact]
-    public async Task TestSend_WithAnEmptyAllowList_OrSwitchedOff_QueuesNothing()
+    public async Task TestSend_WithNoTestUsers_OrSwitchedOff_QueuesNothing()
     {
         var user = await SeedAsync();
         using var scope = _factory.Services.CreateScope();
