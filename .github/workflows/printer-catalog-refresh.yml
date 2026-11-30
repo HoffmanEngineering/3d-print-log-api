@@ -103,6 +103,9 @@ jobs:
             --filter-namespace "PrintLogApi.IntegrationTests.PrinterCatalog" > "$RUNNER_TEMP/catalog-tests.log" 2>&1
           code=$?
           set -e
+          # The test runner colors its output even into a file on the runner, so "failed" sits
+          # behind an escape code and the grep below would match nothing. Strip the codes first.
+          sed -i -E 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$RUNNER_TEMP/catalog-tests.log"
           tail -n 15 "$RUNNER_TEMP/catalog-tests.log"
           if [ "$code" -eq 0 ]; then
             echo "Passed." > "$RUNNER_TEMP/catalog-test-result.md"
