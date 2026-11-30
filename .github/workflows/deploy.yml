@@ -4,14 +4,25 @@ on:
   push:
     tags:
       - 'v*'
+  # Dry run of the SQL firewall path, with no build and no deploy: migration-script opens the
+  # firewall, reads the migration state and closes it again, and firewall-check does the same with
+  # the production environment's credential. See docs/agents/deployment.md.
+  workflow_dispatch:
 
 # Read-only by default, so the third-party actions in the build and deploy jobs never
-# receive a token that can write to the repository. Only publish-release widens it.
+# receive a token that can write to the repository. Only publish-release widens it. The jobs
+# that reach production SQL add id-token: write for the Azure login (OIDC, no stored secret).
 permissions:
   contents: read
 
+# The production SQL server that sql-firewall.sh opens for the runner. Not secret.
+env:
+  SQL_SERVER: 3d-print-log
+  SQL_RESOURCE_GROUP: 3d-print-log-production
+
 jobs:
   build:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
 
     steps:
@@ -50,13 +61,65 @@ jobs:
       # packages. This step previously ran `dotnet tool install --global dotnet-ef`, which ignores
       # that pin and installs whatever is newest.
       #
-      # That mattered more here than anywhere else in the repo: the tool restored by this job
-      # generates the migration script a reviewer approves AND the efbundle that is executed against
-      # the production database. A dotnet-ef newer than the app's EF Core version is exactly the
+      # That mattered more here than anywhere else in the repo: the tool restored here (and in
+      # migration-script) builds the efbundle that is executed against the production database
+      # AND generates the migration script a reviewer approves. A dotnet-ef newer than the app's EF Core version is exactly the
       # drift the manifest exists to prevent, in the one place where the blast radius is production
       # data. ci.yml already did this correctly; the release path did not.
       - name: Restore tools
         run: dotnet tool restore
+
+      - name: Build migrations bundle
+        run: |
+          dotnet restore PrintLogApi/PrintLogApi.csproj --runtime linux-x64
+          dotnet tool run dotnet-ef migrations bundle --project PrintLogApi --runtime linux-x64 \
+            --output ./efbundle
+
+      - name: Upload migrations bundle artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: migrations-bundle
+          path: ./efbundle
+
+  # The migration script a production reviewer reads before approving. Its own job, not a step in
+  # build, because it needs production SQL: the Azure login that opens the firewall for this runner
+  # needs id-token: write, and that token should not be on offer to the test run. The environment
+  # has no reviewers (the script must exist before anyone approves); it exists so Azure can trust
+  # this job's OIDC subject, and it accepts only v* tags and main.
+  migration-script:
+    runs-on: ubuntu-latest
+    environment: migration-preview
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # dotnet-ef pinned by dotnet-tools.json; see "Restore tools" in build.
+      - name: Restore tools
+        run: dotnet tool restore
+
+      - name: Build
+        run: dotnet build PrintLogApi/PrintLogApi.csproj --configuration Release
+
+      - name: Azure login
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Open the SQL firewall for this runner
+        id: firewall
+        run: bash .github/scripts/sql-firewall.sh open migration-script
 
       # Scripts from the migration *before the first unapplied one*, not from after the last
       # applied one. Applied migrations are not necessarily a prefix of the id-ordered list: a PR
@@ -67,18 +130,37 @@ jobs:
       # which applies all pending migrations regardless of order, was about to add two columns.
       # --idempotent guards each statement, so re-including already-applied migrations in the
       # range is safe.
+      #
+      # When `migrations list` cannot reach the database it does not fail: it logs "An error
+      # occurred while accessing the database. Continuing without the information provided by the
+      # database." and reports every migration as "applied": null. index(false) is then null, which
+      # read as "no pending migrations", so a firewall miss here would have shown the reviewer an
+      # empty script for a release that does migrate (checked against an unreachable server: 126 of
+      # 126 null). Any null is now a failure, retried for up to 5 minutes because a new firewall
+      # rule can take a few minutes to reach the server.
       - name: Generate migration SQL script
         run: |
-          MIGRATIONS_JSON=$(dotnet tool run dotnet-ef migrations list --project PrintLogApi \
-            --connection "$DB_CONNECTION_STRING_MIGRATIONS_READER" \
-            --json --no-build --configuration Release 2>&1) || true
+          deadline=$((SECONDS + 300))
+          while :; do
+            MIGRATIONS_JSON=$(dotnet tool run dotnet-ef migrations list --project PrintLogApi \
+              --connection "$DB_CONNECTION_STRING_MIGRATIONS_READER" \
+              --json --no-build --configuration Release 2>&1) || true
+            MIGRATIONS=$(echo "$MIGRATIONS_JSON" | sed -n '/^\[/,$p')
+            COUNT=$(echo "$MIGRATIONS" | jq -r 'length' 2>/dev/null || true)
+            UNKNOWN=$(echo "$MIGRATIONS" | jq -r 'map(select(.applied == null)) | length' 2>/dev/null || true)
+            if [ -n "$COUNT" ] && [ "$COUNT" != "0" ] && [ "$UNKNOWN" = "0" ]; then
+              break
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "Raw migrations output: $MIGRATIONS_JSON"
+              echo "::error::Could not read which migrations are applied from the production database."
+              exit 1
+            fi
+            echo "Could not read applied migrations yet; retrying in 15 seconds."
+            echo "$MIGRATIONS_JSON" | grep -m1 'error occurred while accessing the database' || true
+            sleep 15
+          done
           echo "Raw migrations output: $MIGRATIONS_JSON"
-          MIGRATIONS=$(echo "$MIGRATIONS_JSON" | sed -n '/^\[/,$p')
-          COUNT=$(echo "$MIGRATIONS" | jq -r 'length' 2>/dev/null || true)
-          if [ -z "$COUNT" ] || [ "$COUNT" = "0" ]; then
-            echo "ERROR: Could not read the migration list from the database" >&2
-            exit 1
-          fi
           # "0" is EF's marker for "before the first migration".
           FROM=$(echo "$MIGRATIONS" | jq -r '
             (map(.applied) | index(false)) as $i
@@ -93,32 +175,39 @@ jobs:
         env:
           DB_CONNECTION_STRING_MIGRATIONS_READER: ${{ secrets.DB_CONNECTION_STRING_MIGRATIONS_READER }}
 
+      # Never skipped, so a canceled or failed job does not leave the server open. A rule this
+      # misses (the runner itself died) is deleted by the next run's open step once 6 hours old.
+      - name: Close the SQL firewall
+        if: always()
+        continue-on-error: true
+        env:
+          RULE_NAME: ${{ steps.firewall.outputs.rule-name }}
+        run: bash .github/scripts/sql-firewall.sh close "$RULE_NAME"
+
       - name: Upload migration script artifact
         uses: actions/upload-artifact@v7
         with:
           name: migration-script
           path: migrations.sql
 
-      - name: Build migrations bundle
-        run: |
-          dotnet restore PrintLogApi/PrintLogApi.csproj --runtime linux-x64
-          dotnet tool run dotnet-ef migrations bundle --project PrintLogApi --runtime linux-x64 \
-            --output ./efbundle
-
-      - name: Upload migrations bundle artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: migrations-bundle
-          path: ./efbundle
-
   deploy:
-    needs: build
+    if: github.event_name == 'push'
+    needs: [build, migration-script]
     runs-on: ubuntu-latest
     # Requires manual approval — configure required reviewers in repo Settings → Environments → production
     # Reviewers receive a GitHub notification and can review the migration-script artifact before approving
     environment: production
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
+      # Only for .github/scripts/sql-firewall.sh.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
       - name: Download migrations bundle
         uses: actions/download-artifact@v8
         with:
@@ -131,6 +220,22 @@ jobs:
           name: app
           path: ./publish
 
+      # The server's AllowAllWindowsAzureIps rule covers a runner only when GitHub gives it an
+      # Azure address; v1.23.0's first deploy got an AWS one and failed with error 40615. So the
+      # job logs in to Azure (OIDC: no stored credential; the identity can only manage firewall
+      # rules on this server) and opens a rule for its own IP. This runs after the approval, so
+      # the server is never open while a release waits for a reviewer.
+      - name: Azure login
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Open the SQL firewall for this runner
+        id: firewall
+        run: bash .github/scripts/sql-firewall.sh open deploy
+
       # Command Timeout raises SqlClient's 30s default for the bundle only; the app keeps it.
       # v1.12.0's AddAchievements failed here when CREATE INDEX on Prints ran past 30s. The
       # bundle takes no timeout option, and EF sets one on its commands only when the context is
@@ -138,12 +243,42 @@ jobs:
       # statement (checked: the bundle logs CommandTimeout='900' for every migration command).
       # Keep it bounded: a migration that ALTERs a table holds its schema lock until commit, so
       # this is also the longest the live app can be blocked on that table.
+      #
+      # Retries only error 40615 (this IP is not allowed yet): that is a login refusal, so no
+      # migration has started and running the bundle again is safe. A new firewall rule can take
+      # a few minutes to reach the server. Any other failure exits at once with the bundle's code.
       - name: Run migrations
         run: |
           chmod +x ./migrations-bundle/efbundle
-          ./migrations-bundle/efbundle --connection "$DB_CONNECTION_STRING;Command Timeout=900"
+          deadline=$((SECONDS + 300))
+          while :; do
+            set +e
+            ./migrations-bundle/efbundle --connection "$DB_CONNECTION_STRING;Command Timeout=900" 2>&1 | tee efbundle.log
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            if grep -q 'Error Number:40615' efbundle.log && [ "$SECONDS" -lt "$deadline" ]; then
+              echo "The firewall rule has not reached the server yet (40615); retrying in 15 seconds."
+              sleep 15
+              continue
+            fi
+            exit "$status"
+          done
         env:
           DB_CONNECTION_STRING: ${{ secrets.DB_CONNECTION_STRING }}
+
+      # Closed before the App Service deploy, so the server is open only while migrations run.
+      # Never skipped, so a failed or canceled migration does not leave it open. A failure to
+      # delete warns instead of stopping the deploy: the migrations are already applied, and the
+      # next run's open step deletes a leftover rule once it is 6 hours old.
+      - name: Close the SQL firewall
+        if: always()
+        continue-on-error: true
+        env:
+          RULE_NAME: ${{ steps.firewall.outputs.rule-name }}
+        run: bash .github/scripts/sql-firewall.sh close "$RULE_NAME"
 
       # OneDeploy (POST /api/publish?type=zip) with the publish profile. What makes this safe is
       # an app setting, not anything in this step: with WEBSITE_RUN_FROM_PACKAGE=1 on the App
@@ -195,6 +330,50 @@ jobs:
           done
           echo "::error::$READY_URL did not answer 200 three times in a row within 5 minutes of the deploy."
           exit 1
+
+  # Manual runs only (workflow_dispatch): proves the production environment's Azure login and
+  # firewall role before a tag depends on them, by opening a rule for this runner, checking it
+  # exists and deleting it. It builds nothing, deploys nothing and never connects to the database
+  # (migration-script, which also runs on a manual run, covers the connection). It still needs
+  # the production approval, because that environment's credential is what it tests.
+  firewall-check:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Azure login
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Open the SQL firewall for this runner
+        id: firewall
+        run: bash .github/scripts/sql-firewall.sh open firewall-check
+
+      - name: Check the rule exists
+        env:
+          RULE_NAME: ${{ steps.firewall.outputs.rule-name }}
+        run: |
+          az sql server firewall-rule show --resource-group "$SQL_RESOURCE_GROUP" \
+            --server "$SQL_SERVER" --name "$RULE_NAME" --output table
+
+      # Fails the job if the delete fails, unlike in deploy: here the cleanup is what is tested.
+      - name: Close the SQL firewall
+        if: always()
+        env:
+          RULE_NAME: ${{ steps.firewall.outputs.rule-name }}
+        run: bash .github/scripts/sql-firewall.sh close "$RULE_NAME"
 
   # Separate job so `contents: write` is scoped to publishing alone, and it runs only
   # after a successful deploy, including its "Wait for the API to serve" step -- the
