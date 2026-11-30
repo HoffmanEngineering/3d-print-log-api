@@ -990,6 +990,16 @@ public class Startup
     // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
     public void Configure(IApplicationBuilder app, IWebHostEnvironment env, PrintLogContext context)
     {
+        // Build AutoMapper's configuration now, before the host serves a request. Its constructor
+        // starts a background task (the license check) that logs, and that task inherits the
+        // execution context of whoever builds it. Built lazily by the first request to resolve
+        // IMapper, the task ran on another thread while that request was still in flight, and
+        // Application Insights' telemetry initializers read the request's HttpContext through
+        // IHttpContextAccessor from there. HttpContext is not thread-safe: the request thread
+        // intermittently threw a NullReferenceException from HttpRequest.Query in ApiKeyMiddleware.
+        // RequestExecutionContextLeakTests guards this.
+        app.ApplicationServices.GetRequiredService<AutoMapper.IConfigurationProvider>();
+
         if (env.IsEnvironment("E2ETesting"))
         {
             context.Database.EnsureDeleted(); // Delete the test database
