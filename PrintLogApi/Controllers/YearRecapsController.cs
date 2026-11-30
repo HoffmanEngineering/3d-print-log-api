@@ -1,19 +1,25 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 using PrintLogApi.Extensions;
+using PrintLogApi.Models.DTOs.Seo;
 using PrintLogApi.Models.DTOs.YearRecaps;
 using PrintLogApi.YearRecaps;
 
 namespace PrintLogApi.Controllers;
 
 /// <summary>
-/// Year in Prints: the signed-in user's yearly recap, its print of the year and its public toggle.
+/// Year in Prints: the signed-in user's yearly recap, its print of the year and its public toggle,
+/// and (anonymously) the recaps their owners made public.
 /// </summary>
 [Route("api/YearRecaps")]
 [ApiController]
 [Authorize]
-public class YearRecapsController(YearRecapService recaps) : ControllerBase
+public class YearRecapsController(YearRecapService recaps, PublicYearRecapService publicRecaps, IConfiguration configuration) : ControllerBase
 {
+    /// <summary>How long a shared cache may keep a public recap or its metadata: the bound on how long one made private stays visible there.</summary>
+    public static readonly TimeSpan PublicMaxAge = TimeSpan.FromMinutes(5);
+
     /// <summary>
     /// Get the current user's recap for a year. Computed on the first visit if the nightly
     /// snapshot has not reached the user yet; percentiles appear after the next nightly run.
@@ -90,5 +96,56 @@ public class YearRecapsController(YearRecapService recaps) : ControllerBase
         }
 
         return await recaps.SetVisibilityAsync(userId, year, request.IsPublic, ct) is { } result ? Ok(result) : NotFound();
+    }
+
+    /// <summary>
+    /// Get a recap its owner made public. Shows no cost, notes, printer names or private prints.
+    /// </summary>
+    /// <param name="slug">The public link's slug.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="200">The public recap.</response>
+    /// <response code="404">No public recap has that slug (missing and private look the same).</response>
+    [HttpGet("public/{slug}")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PublicYearRecapDto>> GetPublic(string slug, CancellationToken ct)
+        => PublicResponse(await publicRecaps.GetAsync(slug, ct));
+
+    /// <summary>
+    /// Get search and link-preview metadata for a public recap, in the shape of the other
+    /// <c>/seo</c> endpoints (type <c>recap</c>).
+    /// </summary>
+    /// <param name="slug">The public link's slug.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <response code="200">The page metadata.</response>
+    /// <response code="404">No public recap has that slug (missing and private look the same).</response>
+    [HttpGet("public/{slug}/seo")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<SeoMetadataDto>> GetPublicSeo(string slug, CancellationToken ct)
+        => PublicResponse(await publicRecaps.SeoAsync(slug, ApiBaseUrl(), ct));
+
+    private ActionResult<T> PublicResponse<T>(T? body)
+        where T : class
+    {
+        if (body is null)
+        {
+            return NotFound();
+        }
+
+        // Public data only, identical for every caller, so a shared cache may keep it.
+        Response.GetTypedHeaders().CacheControl = new CacheControlHeaderValue { Public = true, MaxAge = PublicMaxAge };
+        return body;
+    }
+
+    /// <summary><c>Seo:ApiBaseUrl</c>, else the request's origin, as <c>SeoController</c> does.</summary>
+    private string ApiBaseUrl()
+    {
+        var configured = configuration["Seo:ApiBaseUrl"];
+        return string.IsNullOrWhiteSpace(configured)
+            ? $"{Request.Scheme}://{Request.Host}"
+            : configured.TrimEnd('/');
     }
 }
