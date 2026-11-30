@@ -246,6 +246,12 @@ public sealed class MonthlyRecapCampaign(
         string Link(string path) => links.Web(path, CampaignName, row.PeriodKey);
         var highlights = current.Highlights;
 
+        // December's recap goes out in early January, when the year's snapshot is final.
+        var year = month.Year;
+        var finalYear = month.Month == 12 && await db.YearRecaps.AnyAsync(r => r.UserId == row.UserId && r.Year == year, ct)
+            ? new FinalYearRecapLink(year, Link($"/year/{year.ToString(CultureInfo.InvariantCulture)}"))
+            : null;
+
         var model = new MonthlyRecapModel(
             Name: user.DisplayName,
             MonthName: MonthName(month),
@@ -266,7 +272,8 @@ public sealed class MonthlyRecapCampaign(
             MoreBadgeCount: Math.Max(0, badges.Count - MonthlyRecapTemplates.MaxBadges),
             AchievementsUrl: Link("/achievements"),
             Tip: await RecapTips.ForAsync(db, row.UserId, Link, ct),
-            StatsUrl: Link("/analytics"));
+            StatsUrl: Link("/analytics"),
+            FinalYearRecap: finalYear);
 
         var (footer, _) = footers.Create(row.UserId, PreferenceSettingTypeId, FooterReason, isPro ? SupporterLine.Thanks : SupporterLine.Ask);
         var (html, text) = await MonthlyRecapTemplates.RenderAsync(renderer, model, footer);

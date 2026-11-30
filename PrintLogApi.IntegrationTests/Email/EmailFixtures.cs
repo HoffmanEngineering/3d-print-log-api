@@ -31,6 +31,7 @@ internal static class EmailFixtures
         Recap("monthly-recap", _ => MonthlyRecapCampaignTests.GoldenModel(), CampaignTestData.Footer);
         Recap("monthly-recap-stress", sp => MonthlyRecapCampaignTests.StressModel(sp.GetRequiredService<EmailAssets>()), MonthlyRecapCampaignTests.AskFooter);
         Recap("monthly-recap-sparse", _ => MonthlyRecapCampaignTests.SparseModel(), CampaignTestData.Footer);
+        Recap("monthly-recap-december", _ => MonthlyRecapCampaignTests.DecemberModel(), CampaignTestData.Footer);
 
         foreach (var step in OnboardingTemplates.Steps)
         {
@@ -107,6 +108,11 @@ internal static class EmailFixtures
         foreach (var badge in m.Badges)
         {
             yield return badge.Title;
+        }
+
+        if (m.FinalYearRecap is { } final)
+        {
+            yield return MonthlyRecapTemplates.FinalYearLine(final);
         }
     }
 

@@ -45,7 +45,8 @@ internal static class CampaignQueryTestKit
             sp.GetRequiredService<IEmailTemplateRenderer>(),
             new EmailFooterFactory(links, sp.GetRequiredService<IEmailTokenService>(), wrapped),
             links,
-            wrapped);
+            wrapped,
+            Microsoft.Extensions.Options.Options.Create(new PrintLogApi.YearRecaps.YearRecapOptions()));
     }
 
     /// <summary>A second context over the scope's own SQLite connection that records every query.</summary>

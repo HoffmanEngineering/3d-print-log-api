@@ -256,7 +256,56 @@ public class MonthlyRecapCampaignTests : IClassFixture<CustomWebApplicationFacto
         Assert.Null(await RenderAsync(user.Id, "not-a-month"));
     }
 
+    // ---------- final year recap (December) ----------
+
+    private async Task<long> UserWithRecapAsync(int month, bool recap)
+    {
+        var (user, _) = await UserWithPrintsAsync(null, new DateTimeOffset(2026, month, 3, 12, 0, 0, TimeSpan.Zero));
+        if (recap)
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+            db.YearRecaps.Add(new YearRecap { UserId = user.Id, Year = 2026, StatsJson = "{}", PersonaKey = "maker", ComputedAt = DateTimeOffset.UtcNow, Version = 1, IsFinal = true });
+            await db.SaveChangesAsync(Ct);
+        }
+        return user.Id;
+    }
+
+    [Fact]
+    public async Task December_WithAYearRecap_LinksTheFinalYear()
+    {
+        var email = (await RenderAsync(await UserWithRecapAsync(12, recap: true), "2026-12"))!;
+
+        Assert.Contains("Your final 2026 is ready. See your year in prints: https://www.3dprintlog.test/year/2026?utm_source=email&utm_medium=email&utm_campaign=monthly-recap&utm_content=2026-12", email.Text);
+        Assert.Contains("Your final 2026 is ready.", EmailLayoutRenderingTests.VisibleText(email.Html));
+    }
+
+    [Fact]
+    public async Task December_WithoutAYearRecap_HasNoFinalYearBlock()
+    {
+        var email = (await RenderAsync(await UserWithRecapAsync(12, recap: false), "2026-12"))!;
+        Assert.DoesNotContain("Your final", email.Text);
+    }
+
+    [Fact]
+    public async Task November_HasNoFinalYearBlock_EvenWithAYearRecap()
+    {
+        var email = (await RenderAsync(await UserWithRecapAsync(11, recap: true), "2026-11"))!;
+        Assert.DoesNotContain("Your final", email.Text);
+        Assert.DoesNotContain("/year/2026", email.Html);
+    }
+
     // ---------- golden ----------
+
+    [Fact]
+    public async Task GoldenDecember()
+    {
+        var renderer = _factory.Services.GetRequiredService<IEmailTemplateRenderer>();
+        var (html, text) = await MonthlyRecapTemplates.RenderAsync(renderer, DecemberModel(), CampaignTestData.Footer);
+
+        GoldenFile.AssertMatches(html, "monthly-recap-december.approved.html");
+        GoldenFile.AssertMatches(text, "monthly-recap-december.approved.txt");
+    }
 
     [Fact]
     public async Task Golden()
@@ -437,6 +486,13 @@ public class MonthlyRecapCampaignTests : IClassFixture<CustomWebApplicationFacto
             MoreBadgeCount = all.Count - MonthlyRecapTemplates.MaxBadges,
         };
     }
+
+    internal static MonthlyRecapModel DecemberModel() => GoldenModel() with
+    {
+        MonthName = "December",
+        PreviousMonthName = "November",
+        FinalYearRecap = new FinalYearRecapLink(2026, "https://www.3dprintlog.test/year/2026"),
+    };
 
     internal static MonthlyRecapModel SparseModel() => GoldenModel() with
     {

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using PrintLogApi.Email.Templates;
 using PrintLogApi.Models;
+using PrintLogApi.YearRecaps;
 
 namespace PrintLogApi.Email.Campaigns;
 
@@ -19,7 +20,8 @@ public sealed class PrinterSilentCampaign(
     IEmailTemplateRenderer renderer,
     IEmailFooterFactory footers,
     EmailLinkBuilder links,
-    IOptions<EmailOptions> options) : IEmailCampaign
+    IOptions<EmailOptions> options,
+    IOptions<YearRecapOptions> recapOptions) : IEmailCampaign
 {
     public const string CampaignName = "printer-silent";
     private const string KeyPrefix = "silent:";
@@ -116,12 +118,72 @@ public sealed class PrinterSilentCampaign(
         var zones = await EmailUserZones.LoadAsync(db, userIds, ct);
         var settings = options.Value;
 
-        return silentByUser
+        var due = silentByUser
             .Where(kv => !recentlyAlerted.Contains(kv.Key))
             .Select(kv => new DueEmail(
                 kv.Key,
                 KeyPrefix + kv.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 EmailTimeZones.NextLocalHour(now, settings.LocalSendHour, EmailTimeZones.For(zones.GetValueOrDefault(kv.Key), settings.DefaultTimeZone))))
+            .ToList();
+        return await WithoutYearRecapNearbyAsync(due, zones, now, ct);
+    }
+
+    /// <summary>
+    /// Drops users whose year recap is queued, sent or scheduled within
+    /// <see cref="EmailOptions.FrequencyCapWindow"/> of this alert: both count toward the cap, and
+    /// whichever went first would push the other out, so the once-a-year email goes and the
+    /// printer alert stands aside (it is due again if the printer is still quiet afterwards).
+    /// </summary>
+    private async Task<List<DueEmail>> WithoutYearRecapNearbyAsync(List<DueEmail> due, Dictionary<long, string?> zones, DateTimeOffset now, CancellationToken ct)
+    {
+        if (due.Count == 0)
+        {
+            return due;
+        }
+
+        var settings = options.Value;
+        var window = settings.FrequencyCapWindow;
+        var userIds = due.Select(d => d.UserId).ToList();
+        var nearby = new Dictionary<long, List<DateTimeOffset>>();
+        void Add(long userId, DateTimeOffset at)
+        {
+            if (!nearby.TryGetValue(userId, out var list))
+            {
+                nearby[userId] = list = [];
+            }
+
+            list.Add(at);
+        }
+
+        var queued = await db.EmailOutbox.AsNoTracking()
+            .Where(o => o.Campaign == YearRecapCampaign.CampaignName
+                && userIds.Contains(o.UserId)
+                && (o.Status == EmailOutboxStatus.Pending || o.Status == EmailOutboxStatus.Sending || o.Status == EmailOutboxStatus.Sent))
+            .Select(o => new { o.UserId, o.SendAfter })
+            .ToListAsync(ct);
+        foreach (var row in queued)
+        {
+            Add(row.UserId, row.SendAfter);
+        }
+
+        // Not queued yet: the recap is queued only shortly before it goes, so an alert queued a
+        // day or two earlier would otherwise take the cap first.
+        var year = recapOptions.Value.Year;
+        var sendDay = new DateTimeOffset(YearRecapCampaign.SendDateFor(settings, year).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        if (settings.IsCampaignEnabled(YearRecapCampaign.CampaignName) && (now - sendDay).Duration() <= window + TimeSpan.FromDays(2))
+        {
+            var withRecap = await db.YearRecaps.AsNoTracking()
+                .Where(r => r.Year == year && userIds.Contains(r.UserId))
+                .Select(r => r.UserId)
+                .ToListAsync(ct);
+            foreach (var userId in withRecap)
+            {
+                Add(userId, YearRecapCampaign.SendAt(settings, year, EmailTimeZones.For(zones.GetValueOrDefault(userId), settings.DefaultTimeZone)));
+            }
+        }
+
+        return due
+            .Where(d => !nearby.TryGetValue(d.UserId, out var times) || times.All(t => (t - d.SendAfter).Duration() > window))
             .ToList();
     }
 
