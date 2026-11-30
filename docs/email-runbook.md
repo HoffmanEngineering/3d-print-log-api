@@ -209,17 +209,24 @@ unless they pass their expiry first (they then end as `Skipped(expired)`).
 Year in Prints snapshots are written by `YearRecapJob`, not by the email pipeline, but the
 year-recap email reads them, so they are run from here.
 
-**Turning it on.** Set `YearRecap__Enabled=true` in App Service (it ships `false`).
-`YearRecap__Year` is the year computed (default 2026). The first run starts five minutes after the
-app starts, unless a run already completed that UTC day. Later runs happen daily at
-`YearRecap__RunHourUtc` (default 9). Each run computes users in batches of `YearRecap__BatchSize`
-(200), with `YearRecap__BatchDelay` (2 s) between batches. A user whose local year has ended gets
-a final snapshot, which later runs leave alone. The job stops once the year's community row is
-final (Jan 1 12:00 UTC of the next year, or later).
+**Turning it on.** Set `YearRecap__Enabled=true` in App Service (it ships `false`). The same
+switch turns on the recap endpoints, which answer 404 while it is off. `YearRecap__Year` is the
+year computed (default 2026). The first run starts fifteen minutes after the app starts, unless a
+run already completed that UTC day. Later runs happen daily at `YearRecap__RunHourUtc` (default
+9). Each run computes users least recently computed first, in batches of `YearRecap__BatchSize`
+(200), pausing `YearRecap__PerUserDelay` (100 ms) after each user and `YearRecap__BatchDelay`
+(5 s) after each batch. A run stops after `YearRecap__MaxRunDuration` (30 min) and the next one
+starts `YearRecap__ResumeAfter` (1 h) later. A user's snapshot becomes final three days after
+their local year ends, and later runs leave it alone. The job stops once the community row is
+final: after a complete run with no failures on or after Jan 4 12:00 UTC of the next year.
 
-**Checking a run.** Application Insights logs `Year recap run wrote {Count} users ({Failed} failed)
-for {Year}` at the end of each run. A failed user is logged as `Year recap failed for user
-{UserId}`, and the run carries on.
+**Checking a run.** Application Insights logs `Year recap run wrote {Count} users ({Failed} failed,
+complete: {Complete}) for {Year}` at the end of each run. A failed user is logged as `Year recap
+failed for user {UserId}`; their row is kept and the run carries on. A run with more than 50 (or
+5%) failures logs `had {Failed} failures; removing no rows` and deletes nothing. A run cut short
+logs `stopped after {Duration}`. A user with no prints left loses their row, unless they had
+published it: then it is withdrawn (`IsWithdrawn`, hidden everywhere) and comes back if they print
+again.
 
 **Totals for the video.** The community row holds the platform totals and the persona
 distribution:
