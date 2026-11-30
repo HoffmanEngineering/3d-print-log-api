@@ -122,11 +122,15 @@ public sealed class YearRecapSnapshotService(
             return row;
         }
 
-        var user = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => new { u.DeactivationDateTime }).SingleOrDefaultAsync(ct);
-        var zone = ZoneFor(await EmailUserZones.LoadAsync(db, userId, ct));
-        var stats = user is null || user.DeactivationDateTime is not null
-            ? null
-            : await calculator.ComputeAsync(userId, year, zone, now, ct);
+        // One EXISTS over the padded year gates the calculator: the UI banner asks on every
+        // session, and most users with nothing to show have no print near the year at all.
+        var (start, end) = PaddedYear(year);
+        var eligible = await db.Users.AsNoTracking()
+            .AnyAsync(u => u.Id == userId
+                && u.DeactivationDateTime == null
+                && db.Prints.Any(p => p.CreatedById == userId && p.StartDate >= start && p.StartDate < end), ct);
+        var zone = ZoneFor(eligible ? await EmailUserZones.LoadAsync(db, userId, ct) : null);
+        var stats = eligible ? await calculator.ComputeAsync(userId, year, zone, now, ct) : null;
         if (stats is null)
         {
             cache.Set(missKey, true, new MemoryCacheEntryOptions()
@@ -196,10 +200,14 @@ public sealed class YearRecapSnapshotService(
     /// users whose prints are all just outside their own local year; the calculator returns null
     /// for those.
     /// </summary>
+    /// <summary>The UTC year widened by <see cref="ZonePadding"/> each side; UTC offsets, so SQLite's text comparison holds.</summary>
+    private static (DateTimeOffset Start, DateTimeOffset End) PaddedYear(int year)
+        => (new DateTimeOffset(year, 1, 1, 0, 0, 0, TimeSpan.Zero) - ZonePadding,
+            new DateTimeOffset(year + 1, 1, 1, 0, 0, 0, TimeSpan.Zero) + ZonePadding);
+
     private async Task<List<long>> CandidatesAsync(int year, CancellationToken ct)
     {
-        var start = new DateTimeOffset(year, 1, 1, 0, 0, 0, TimeSpan.Zero) - ZonePadding;
-        var end = new DateTimeOffset(year + 1, 1, 1, 0, 0, 0, TimeSpan.Zero) + ZonePadding;
+        var (start, end) = PaddedYear(year);
         return await db.Users.AsNoTracking()
             .Where(u => u.DeactivationDateTime == null
                 && db.Prints.Any(p => p.CreatedById == u.Id && p.StartDate >= start && p.StartDate < end))

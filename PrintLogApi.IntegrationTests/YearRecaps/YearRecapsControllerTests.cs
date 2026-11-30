@@ -103,6 +103,32 @@ public class YearRecapsControllerTests : IClassFixture<YearRecapClockFactory>
         Assert.Equal(first.Version, second.Version);
     }
 
+    // The UI banner asks on prints-list and analytics visits: a user with no prints in the year
+    // must cost an EXISTS query, not a calculator run, on every one of them.
+    [Fact]
+    public async Task Get_NoPrintsInYear_NeverRunsTheCalculator()
+    {
+        var (user, _, _) = await UserWithPrintsAsync();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(user, HttpMethod.Get, "/api/YearRecaps/2026")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(user, HttpMethod.Get, "/api/YearRecaps/2026")).StatusCode);
+
+        Assert.False(_factory.CalculatorRuns.ContainsKey(user.Id));
+    }
+
+    // A print just outside the user's local year passes the padded EXISTS check, so the calculator
+    // runs and finds nothing; the 404 is then rate limited like a hit.
+    [Fact]
+    public async Task Get_NothingInLocalYear_RunsTheCalculatorAtMostOncePerHour()
+    {
+        var (user, _, _) = await UserWithPrintsAsync(new DateTimeOffset(2025, 12, 31, 23, 0, 0, TimeSpan.Zero)); // Dec 31 17:00 in Chicago
+
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(user, HttpMethod.Get, "/api/YearRecaps/2026")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(user, HttpMethod.Get, "/api/YearRecaps/2026")).StatusCode);
+
+        Assert.Equal(1, _factory.CalculatorRuns.GetValueOrDefault(user.Id));
+    }
+
     [Fact]
     public async Task Get_OtherYear_NotComputedOnRequest()
     {
