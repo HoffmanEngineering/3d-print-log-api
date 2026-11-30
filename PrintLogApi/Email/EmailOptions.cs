@@ -142,6 +142,20 @@ public sealed class CampaignOptions
     /// which falls back to its own default when this is not set.
     /// </summary>
     public DateOnly? SendDate { get; set; }
+
+    /// <summary>
+    /// <c>year-recap</c> only: send a test of the email now to the allow-listed users
+    /// (<c>Email__Campaigns__year_recap__TestSend__Enabled</c>). It never touches the real send.
+    /// </summary>
+    public YearRecapTestSendOptions? TestSend { get; set; }
+}
+
+public sealed class YearRecapTestSendOptions
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>The variant to send; null sends each user the one they would get.</summary>
+    public Campaigns.YearRecapVariant? Variant { get; set; }
 }
 
 public sealed class EmailOptionsValidator : IValidateOptions<EmailOptions>

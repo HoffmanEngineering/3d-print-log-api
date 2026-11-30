@@ -52,7 +52,8 @@ public static class YearRecapTemplates
 
     public static string Headline(YearRecapEmailModel m) => $"Your {m.Year} in prints";
 
-    public static string Intro(YearRecapEmailModel m) => $"Your year is in. You were {Article(m.PersonaTitle)}.";
+    /// <summary>It goes out in mid-December, so it never says the year is over.</summary>
+    public static string Intro(YearRecapEmailModel m) => $"Here's your {m.Year.ToString(CultureInfo.InvariantCulture)} so far. You're {Article(m.PersonaTitle)}.";
 
     /// <summary>"610 hours", "1 hour", "0 hours": whole hours, spelled out for the subject line.</summary>
     public static string HoursPhrase(double hours)
@@ -77,9 +78,9 @@ public static class YearRecapTemplates
         return stats;
     }
 
-    /// <summary>The light variant's one line: "You logged 3 prints and 7h of printing in 2026."</summary>
+    /// <summary>The light variant's one line: "So far in 2026 you've logged 3 prints and 7h of printing."</summary>
     public static string LightLine(YearRecapEmailModel m)
-        => $"You logged {EmailFormat.Count(m.PrintCount, "print", "prints")} and {EmailFormat.Hours(m.PrintHours)} of printing in {m.Year}.";
+        => $"So far in {m.Year} you've logged {EmailFormat.Count(m.PrintCount, "print", "prints")} and {EmailFormat.Hours(m.PrintHours)} of printing.";
 
     public static string? CommunityLine(YearRecapEmailModel m) => m.Community is { } c
         ? $"Together, {EmailFormat.Count(c.Makers, "maker", "makers")} logged {EmailFormat.Count((int)c.Prints, "print", "prints")} and {HoursPhrase(c.Hours)} of printing, using {c.Kilograms.ToString("N0", CultureInfo.InvariantCulture)} kg of filament."

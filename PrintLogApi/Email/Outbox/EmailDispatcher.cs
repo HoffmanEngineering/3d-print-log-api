@@ -217,7 +217,7 @@ public sealed class EmailDispatcher(
             return Skip(row, EmailSkipReasons.Deactivating);
         }
 
-        if (!_campaigns.TryGetValue(row.Campaign, out var campaign) || !settings.IsCampaignEnabled(row.Campaign, enabledByDefault: campaign.IsSecurityNotice))
+        if (!_campaigns.TryGetValue(row.Campaign, out var campaign) || !campaign.IsEnabledIn(settings, enabledByDefault: campaign.IsSecurityNotice))
         {
             return Skip(row, EmailSkipReasons.DisabledCampaign);
         }
@@ -321,7 +321,7 @@ public sealed class EmailDispatcher(
         }
 
         // Written for both arms, after relevance, so holdout and treatment rows are comparable.
-        var holdout = !security && EmailHoldout.IsHoldout(row.UserId, settings.HoldoutPercent);
+        var holdout = campaign.UsesHoldout && EmailHoldout.IsHoldout(row.UserId, settings.HoldoutPercent);
         var exposure = rendered.Exposure.DeepClone().AsObject();
         exposure["eligibleAt"] = now;
         exposure["arm"] = security ? "required" : holdout ? "holdout" : "treatment";

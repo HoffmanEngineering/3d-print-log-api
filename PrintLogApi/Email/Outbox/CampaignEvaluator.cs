@@ -34,7 +34,7 @@ public sealed class CampaignEvaluator(
         var inserted = 0;
         foreach (var campaign in campaigns)
         {
-            if (!settings.IsCampaignEnabled(campaign.Name))
+            if (!campaign.IsEnabledIn(settings, enabledByDefault: false))
             {
                 continue;
             }

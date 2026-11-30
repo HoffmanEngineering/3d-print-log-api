@@ -78,6 +78,7 @@ public sealed class YearRecapCampaign(
         var key = PeriodKey;
         var userIds = await db.YearRecaps.AsNoTracking()
             .Where(r => r.Year == year
+                && !r.IsWithdrawn
                 && r.User.DeactivationDateTime == null
                 && !db.EmailOutbox.Any(o => o.UserId == r.UserId && o.Campaign == CampaignName && o.PeriodKey == key))
             .Select(r => r.UserId)
@@ -101,15 +102,19 @@ public sealed class YearRecapCampaign(
         return due;
     }
 
-    public async Task<RenderedEmail?> RenderAsync(EmailOutbox row, CancellationToken ct)
-    {
-        if (!int.TryParse(row.PeriodKey, NumberStyles.None, CultureInfo.InvariantCulture, out var year))
-        {
-            return null;
-        }
+    public Task<RenderedEmail?> RenderAsync(EmailOutbox row, CancellationToken ct)
+        => int.TryParse(row.PeriodKey, NumberStyles.None, CultureInfo.InvariantCulture, out var year)
+            ? RenderAsync(row, year, forced: null, ct)
+            : Task.FromResult<RenderedEmail?>(null);
 
+    /// <summary>
+    /// Renders the user's recap for <paramref name="year"/>; with <paramref name="forced"/>, as
+    /// that variant whatever the stats say (the test sends). Links carry the row's period key.
+    /// </summary>
+    internal async Task<RenderedEmail?> RenderAsync(EmailOutbox row, int year, YearRecapVariant? forced, CancellationToken ct)
+    {
         var found = await db.YearRecaps.AsNoTracking()
-            .Where(r => r.UserId == row.UserId && r.Year == year)
+            .Where(r => r.UserId == row.UserId && r.Year == year && !r.IsWithdrawn)
             .Select(r => new { r.StatsJson, r.PersonaKey, r.User.DisplayName })
             .SingleOrDefaultAsync(ct);
         if (found is null || YearRecapJson.ReadStats(found.StatsJson) is not { PrintCount: > 0 } stats)
@@ -128,9 +133,9 @@ public sealed class YearRecapCampaign(
             return null;
         }
 
-        var variant = stats.IsLight ? YearRecapVariant.Light
+        var variant = forced ?? (stats.IsLight ? YearRecapVariant.Light
             : stats.IsQuiet ? YearRecapVariant.Quiet
-            : YearRecapVariant.Standard;
+            : YearRecapVariant.Standard);
 
         YearRecapCommunityLine? community = null;
         if (variant == YearRecapVariant.Light)
@@ -154,8 +159,8 @@ public sealed class YearRecapCampaign(
             FilamentGrams: stats.FilamentGrams,
             FilamentMeters: stats.FilamentMeters,
             Palette: stats.Palette,
-            QuietSinceMonth: variant == YearRecapVariant.Quiet && stats.LastPrintAt is { } last
-                ? TimeZoneInfo.ConvertTime(last, zone).ToString("MMMM", CultureInfo.InvariantCulture)
+            QuietSinceMonth: variant == YearRecapVariant.Quiet
+                ? TimeZoneInfo.ConvertTime(stats.LastPrintAt ?? new DateTimeOffset(year, 1, 1, 0, 0, 0, TimeSpan.Zero), zone).ToString("MMMM", CultureInfo.InvariantCulture)
                 : null,
             Community: community,
             RecapUrl: Link($"/year/{year.ToString(CultureInfo.InvariantCulture)}"),

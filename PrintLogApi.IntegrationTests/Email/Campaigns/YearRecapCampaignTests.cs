@@ -245,7 +245,7 @@ public class YearRecapCampaignTests : IClassFixture<CustomWebApplicationFactory>
         var email = await RenderAsync(user.Id);
 
         Assert.Equal("Your 2026 in prints, and what 3D Print Log users made together", email!.Subject);
-        Assert.Contains("You logged 3 prints and 7h of printing in 2026.", email.Text);
+        Assert.Contains("So far in 2026 you've logged 3 prints and 7h of printing.", email.Text);
         Assert.Contains("Together, 1,234 makers logged 48,210 prints and 190,456 hours of printing, using 3,120 kg of filament.", email.Text);
         Assert.Equal("light", (string?)email.Exposure["variant"]);
     }
@@ -326,6 +326,130 @@ public class YearRecapCampaignTests : IClassFixture<CustomWebApplicationFactory>
         Assert.Equal("standard", (string?)exposure["variant"]);
         Assert.Equal(PersonaRules.RainbowMaker, (string?)exposure["persona"]);
         Assert.Equal(142, (int?)exposure["printCount"]);
+    }
+
+    // ---------- test sends (review item 3) ----------
+
+    private static EmailOptions TestSendOptions(long[] allowList, YearRecapVariant? variant, bool enabled = true)
+    {
+        var options = Options(new DateOnly(2026, 12, 15));
+        options.AllowListUserIds = allowList;
+        options.Campaigns[EmailOptions.CampaignKey(YearRecapCampaign.CampaignName)].TestSend = new YearRecapTestSendOptions { Enabled = enabled, Variant = variant };
+        return options;
+    }
+
+    private static YearRecapTestCampaign TestCampaign(IServiceScope scope, EmailOptions settings)
+    {
+        var wrapped = Microsoft.Extensions.Options.Options.Create(settings);
+        var sp = scope.ServiceProvider;
+        var links = new EmailLinkBuilder(wrapped);
+        var recapOptions = Microsoft.Extensions.Options.Options.Create(new YearRecapOptions { Year = 2026 });
+        var recap = new YearRecapCampaign(
+            sp.GetRequiredService<PrintLogContext>(),
+            sp.GetRequiredService<IEmailTemplateRenderer>(),
+            new EmailFooterFactory(links, sp.GetRequiredService<IEmailTokenService>(), wrapped),
+            links,
+            new EmailAssets(wrapped),
+            wrapped,
+            recapOptions);
+        return new YearRecapTestCampaign(sp.GetRequiredService<PrintLogContext>(), recap, wrapped, recapOptions);
+    }
+
+    private static readonly DateTimeOffset TestNow = new(2026, 12, 1, 15, 30, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task TestSend_QueuesOnlyAllowListedUsers_NowAndUnderATestKey()
+    {
+        var chris = await SeedAsync();
+        var someoneElse = await SeedAsync();
+        var settings = TestSendOptions([chris.Id], YearRecapVariant.Light);
+
+        using var scope = _factory.Services.CreateScope();
+        var due = await TestCampaign(scope, settings).FindDueAsync(TestNow, Ct);
+
+        Assert.Equal([new DueEmail(chris.Id, "2026-test-light-202612011530", TestNow)], due.Where(d => d.UserId == chris.Id || d.UserId == someoneElse.Id));
+        Assert.DoesNotContain(due, d => d.PeriodKey == "2026");
+
+        // The real campaign is untouched: on Dec 1 it queues no one, test mode or not.
+        var real = Campaign(scope, new DateOnly(2026, 12, 15));
+        Assert.Empty(await real.FindDueAsync(TestNow, Ct));
+    }
+
+    [Fact]
+    public async Task TestSend_WithAnEmptyAllowList_OrSwitchedOff_QueuesNothing()
+    {
+        var user = await SeedAsync();
+        using var scope = _factory.Services.CreateScope();
+
+        Assert.Empty(await TestCampaign(scope, TestSendOptions([], YearRecapVariant.Standard)).FindDueAsync(TestNow, Ct));
+        var off = TestSendOptions([user.Id], YearRecapVariant.Standard, enabled: false);
+        Assert.Empty(await TestCampaign(scope, off).FindDueAsync(TestNow, Ct));
+        Assert.False(TestCampaign(scope, off).IsEnabledIn(off, enabledByDefault: false));
+        Assert.True(TestCampaign(scope, TestSendOptions([user.Id], null)).IsEnabledIn(TestSendOptions([user.Id], null), enabledByDefault: false));
+    }
+
+    [Fact]
+    public async Task TestSend_IsNotRepeatedWithinTheHour_ThenRepeatable()
+    {
+        var user = await SeedAsync();
+        var settings = TestSendOptions([user.Id], YearRecapVariant.Quiet);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+            db.EmailOutbox.Add(EmailTestData.OutboxRow(user.Id, YearRecapTestCampaign.CampaignName, YearRecapTestCampaign.PeriodKey(2026, YearRecapVariant.Quiet, TestNow), TestNow));
+            await db.SaveChangesAsync(Ct);
+        }
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var campaign = TestCampaign(scope, settings);
+            Assert.DoesNotContain(await campaign.FindDueAsync(TestNow.AddMinutes(59), Ct), d => d.UserId == user.Id);
+            Assert.Contains(await campaign.FindDueAsync(TestNow.AddMinutes(61), Ct), d => d.UserId == user.Id && d.PeriodKey == "2026-test-quiet-202612011631");
+
+            // Another variant is its own test.
+            var light = TestCampaign(scope, TestSendOptions([user.Id], YearRecapVariant.Light));
+            Assert.Contains(await light.FindDueAsync(TestNow.AddMinutes(5), Ct), d => d.UserId == user.Id);
+        }
+    }
+
+    [Theory]
+    [InlineData("2026-test-quiet-202612011530", "quiet")]
+    [InlineData("2026-test-light-202612011530", "light")]
+    [InlineData("2026-test-natural-202612011530", "standard")]
+    public async Task TestSend_RendersTheRequestedVariant(string key, string variant)
+    {
+        await SetCommunityAsync();
+        var user = await SeedAsync();
+
+        using var scope = _factory.Services.CreateScope();
+        var email = await TestCampaign(scope, TestSendOptions([user.Id], null)).RenderAsync(EmailTestData.OutboxRow(user.Id, YearRecapTestCampaign.CampaignName, key), Ct);
+
+        Assert.NotNull(email);
+        Assert.Equal(variant, (string?)email.Exposure["variant"]);
+        Assert.Contains($"utm_content={key}", email.Text);
+    }
+
+    [Theory]
+    [InlineData("2026")]
+    [InlineData("2026-test-bogus-202612011530")]
+    [InlineData("nonsense")]
+    public async Task TestSend_RendersNothingForAnotherKey(string key)
+    {
+        var user = await SeedAsync();
+        using var scope = _factory.Services.CreateScope();
+        Assert.Null(await TestCampaign(scope, TestSendOptions([user.Id], null)).RenderAsync(EmailTestData.OutboxRow(user.Id, YearRecapTestCampaign.CampaignName, key), Ct));
+    }
+
+    [Fact]
+    public void TestSend_NeitherCountsTowardNorWaitsForTheCap_AndSkipsTheHoldout()
+    {
+        using var scope = _factory.Services.CreateScope();
+        IEmailCampaign campaign = TestCampaign(scope, TestSendOptions([1], null));
+        Assert.Equal("year-recap-test", campaign.Name);
+        Assert.False(campaign.CountsTowardFrequencyCap);
+        Assert.True(campaign.ExemptFromFrequencyCap);
+        Assert.False(campaign.UsesHoldout);
+        Assert.Contains(scope.ServiceProvider.GetServices<IEmailCampaign>(), c => c is YearRecapTestCampaign);
     }
 
     // ---------- golden ----------
