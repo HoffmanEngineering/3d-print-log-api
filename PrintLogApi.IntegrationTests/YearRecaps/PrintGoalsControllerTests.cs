@@ -67,6 +67,8 @@ public class PrintGoalsControllerTests : IClassFixture<YearRecapClockFactory>
     [InlineData(2027, 9, 10)]
     [InlineData(2025, 1, 10)]
     [InlineData(2028, 1, 10)]
+    [InlineData(2027, 1, 10.5)]
+    [InlineData(2027, 2, 99.25)]
     public async Task Put_RejectsOutOfRange(int year, int metric, decimal target)
     {
         var user = await UserAsync();

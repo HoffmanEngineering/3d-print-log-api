@@ -71,6 +71,11 @@ public sealed class PrintGoalService(PrintLogContext db, IAnalyticsService analy
             return $"Target must be between {MinTarget} and {max:N0}.";
         }
 
+        if (metric != PrintGoalMetric.SuccessRate && target != decimal.Truncate(target.Value))
+        {
+            return "Prints and Hours targets must be whole numbers.";
+        }
+
         return null;
     }
 
