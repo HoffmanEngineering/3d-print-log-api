@@ -18,7 +18,7 @@ namespace PrintLogApi.YearRecaps;
 /// projections (the year's prints, and their usage rows): a year is at most a few thousand rows
 /// for the heaviest users, and grouping in SQL would cost a query per figure on S0.
 /// </summary>
-public sealed class YearRecapCalculator(PrintLogContext db, IAnalyticsService analytics)
+public sealed class YearRecapCalculator(PrintLogContext db, IAnalyticsService analytics) : IYearRecapCalculator
 {
     public const int QuietAfterDays = 60;
     public const int LightMaxPrints = 4;

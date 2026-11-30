@@ -2,10 +2,18 @@
 
 public static class YearRecapServiceCollectionExtensions
 {
-    /// <summary>Year in Prints: the per-user calculator.</summary>
-    public static IServiceCollection AddYearRecaps(this IServiceCollection services)
+    /// <summary>Year in Prints: options, the calculator, the snapshot service and the nightly job.</summary>
+    public static IServiceCollection AddYearRecaps(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddOptions<YearRecapOptions>()
+            .Bind(configuration.GetSection(YearRecapOptions.SectionName))
+            .Validate(o => o.RunHourUtc is >= 0 and <= 23, "YearRecap:RunHourUtc must be 0-23.")
+            .Validate(o => o.BatchSize > 0, "YearRecap:BatchSize must be positive.")
+            .ValidateOnStart();
         services.AddScoped<YearRecapCalculator>();
+        services.AddScoped<IYearRecapCalculator>(sp => sp.GetRequiredService<YearRecapCalculator>());
+        services.AddScoped<YearRecapSnapshotService>();
+        services.AddHostedService<YearRecapJob>();
         return services;
     }
 }

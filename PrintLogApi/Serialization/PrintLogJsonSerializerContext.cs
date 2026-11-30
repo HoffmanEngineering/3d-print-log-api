@@ -58,6 +58,7 @@ namespace PrintLogApi.Serialization;
 // minute, all day, and the snapshot whenever it changes.
 [JsonSerializable(typeof(SyncVersionResponse))]
 [JsonSerializable(typeof(SyncSnapshot))]
-// Year in Prints: the stored snapshot, written to YearRecap.StatsJson through this context.
+// Year in Prints: the stored snapshots, written to StatsJson through this context.
 [JsonSerializable(typeof(YearRecapStats))]
+[JsonSerializable(typeof(YearRecapCommunityStats))]
 public partial class PrintLogJsonSerializerContext : JsonSerializerContext;

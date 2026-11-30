@@ -277,7 +277,7 @@ public class Startup
         services.AddEmail(Configuration);
         services.AddSpoolTags(Configuration);
         services.AddPrinterCatalog(Configuration);
-        services.AddYearRecaps();
+        services.AddYearRecaps(Configuration);
         services.AddOptions<Services.SlicerSettings.CuraSettingsRetentionOptions>()
             .Bind(Configuration.GetSection(Services.SlicerSettings.CuraSettingsRetentionOptions.SectionName));
         services.AddHostedService<Services.SlicerSettings.CuraSettingsRetentionJob>();
