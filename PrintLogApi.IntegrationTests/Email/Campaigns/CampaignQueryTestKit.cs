@@ -33,7 +33,10 @@ internal static class CampaignQueryTestKit
             new EmailFooterFactory(links, sp.GetRequiredService<IEmailTokenService>(), wrapped),
             links,
             new EmailAssets(wrapped),
-            wrapped);
+            wrapped,
+            sp.GetRequiredService<PrintLogApi.YearRecaps.YearRecapSnapshotService>(),
+            Microsoft.Extensions.Options.Options.Create(new PrintLogApi.YearRecaps.YearRecapOptions()),
+            TimeProvider.System);
     }
 
     public static PrinterSilentCampaign PrinterSilent(IServiceProvider sp, PrintLogContext db, EmailOptions? settings = null)
@@ -46,7 +49,8 @@ internal static class CampaignQueryTestKit
             new EmailFooterFactory(links, sp.GetRequiredService<IEmailTokenService>(), wrapped),
             links,
             wrapped,
-            Microsoft.Extensions.Options.Options.Create(new PrintLogApi.YearRecaps.YearRecapOptions()));
+            Microsoft.Extensions.Options.Options.Create(new PrintLogApi.YearRecaps.YearRecapOptions()),
+            sp.GetRequiredService<IEmailPreferenceService>());
     }
 
     /// <summary>A second context over the scope's own SQLite connection that records every query.</summary>

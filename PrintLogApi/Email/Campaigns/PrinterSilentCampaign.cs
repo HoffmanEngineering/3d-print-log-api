@@ -21,7 +21,8 @@ public sealed class PrinterSilentCampaign(
     IEmailFooterFactory footers,
     EmailLinkBuilder links,
     IOptions<EmailOptions> options,
-    IOptions<YearRecapOptions> recapOptions) : IEmailCampaign
+    IOptions<YearRecapOptions> recapOptions,
+    IEmailPreferenceService preferences) : IEmailCampaign
 {
     public const string CampaignName = "printer-silent";
     private const string KeyPrefix = "silent:";
@@ -155,15 +156,16 @@ public sealed class PrinterSilentCampaign(
             list.Add(at);
         }
 
+        // A sent recap is placed by when it went, a queued one by when it may go.
         var queued = await db.EmailOutbox.AsNoTracking()
             .Where(o => o.Campaign == YearRecapCampaign.CampaignName
                 && userIds.Contains(o.UserId)
                 && (o.Status == EmailOutboxStatus.Pending || o.Status == EmailOutboxStatus.Sending || o.Status == EmailOutboxStatus.Sent))
-            .Select(o => new { o.UserId, o.SendAfter })
+            .Select(o => new { o.UserId, o.Status, o.SendAfter, o.SentAt })
             .ToListAsync(ct);
         foreach (var row in queued)
         {
-            Add(row.UserId, row.SendAfter);
+            Add(row.UserId, row.Status == EmailOutboxStatus.Sent && row.SentAt is { } sentAt ? sentAt : row.SendAfter);
         }
 
         // Not queued yet: the recap is queued only shortly before it goes, so an alert queued a
@@ -173,7 +175,7 @@ public sealed class PrinterSilentCampaign(
         if (settings.IsCampaignEnabled(YearRecapCampaign.CampaignName) && (now - sendDay).Duration() <= window + TimeSpan.FromDays(2))
         {
             var withRecap = await db.YearRecaps.AsNoTracking()
-                .Where(r => r.Year == year && userIds.Contains(r.UserId))
+                .Where(r => r.Year == year && !r.IsWithdrawn && userIds.Contains(r.UserId))
                 .Select(r => r.UserId)
                 .ToListAsync(ct);
             foreach (var userId in withRecap)
@@ -182,9 +184,47 @@ public sealed class PrinterSilentCampaign(
             }
         }
 
-        return due
-            .Where(d => !nearby.TryGetValue(d.UserId, out var times) || times.All(t => (t - d.SendAfter).Duration() > window))
+        var held = due
+            .Where(d => nearby.TryGetValue(d.UserId, out var times) && times.Any(t => (t - d.SendAfter).Duration() <= window))
+            .Select(d => d.UserId)
             .ToList();
+        var willGetRecap = await WillGetYearRecapAsync(held, ct);
+        return due.Where(d => !willGetRecap.Contains(d.UserId)).ToList();
+    }
+
+    /// <summary>
+    /// The users the dispatcher would actually send the year recap to, by its own gates: a
+    /// verified address, not pending deletion, recaps on, the notice seen when required, on the
+    /// allow-list when there is one, and not in the holdout. Anyone else would get no recap, so
+    /// their printer alert has nothing to stand aside for.
+    /// </summary>
+    private async Task<HashSet<long>> WillGetYearRecapAsync(List<long> userIds, CancellationToken ct)
+    {
+        var result = new HashSet<long>();
+        if (userIds.Count == 0)
+        {
+            return result;
+        }
+
+        var settings = options.Value;
+        var reachable = await db.Users.AsNoTracking()
+            .Where(u => userIds.Contains(u.Id) && u.EmailVerified && u.Email != null && u.Email != "" && u.DeactivationDateTime == null)
+            .Select(u => u.Id)
+            .ToListAsync(ct);
+        foreach (var userId in reachable)
+        {
+            if (EmailHoldout.IsHoldout(userId, settings.HoldoutPercent)
+                || (settings.AllowListUserIds.Length > 0 && !settings.AllowListUserIds.Contains(userId))
+                || !await preferences.IsAllowedAsync(userId, EmailSettingTypes.MonthlyRecap, ct)
+                || (settings.Notice.Required && !await preferences.HasSeenNoticeAsync(userId, ct)))
+            {
+                continue;
+            }
+
+            result.Add(userId);
+        }
+
+        return result;
     }
 
     public async Task<RenderedEmail?> RenderAsync(EmailOutbox row, CancellationToken ct)

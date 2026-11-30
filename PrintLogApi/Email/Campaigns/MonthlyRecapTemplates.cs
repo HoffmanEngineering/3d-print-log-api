@@ -55,7 +55,7 @@ public static class MonthlyRecapTemplates
 
     public const string FinalYearLabel = "See your year in prints";
 
-    public static string FinalYearLine(FinalYearRecapLink final) => $"Your final {final.Year.ToString(CultureInfo.InvariantCulture)} is ready.";
+    public static string FinalYearLine(FinalYearRecapLink final) => $"Your full {final.Year.ToString(CultureInfo.InvariantCulture)} is ready.";
 
     /// <summary>
     /// Two rows of three. A month can hold dozens of tiers (a new user, or a backfill run), and

@@ -7,6 +7,7 @@ using PrintLogApi.Email.Templates;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
+using PrintLogApi.YearRecaps;
 
 namespace PrintLogApi.Email.Campaigns;
 
@@ -25,7 +26,10 @@ public sealed class MonthlyRecapCampaign(
     IEmailFooterFactory footers,
     EmailLinkBuilder links,
     EmailAssets assets,
-    IOptions<EmailOptions> options) : IEmailCampaign
+    IOptions<EmailOptions> options,
+    YearRecapSnapshotService yearRecaps,
+    IOptions<YearRecapOptions> yearRecapOptions,
+    TimeProvider timeProvider) : IEmailCampaign
 {
     public const string CampaignName = "monthly-recap";
     private const string KeyFormat = "yyyy-MM";
@@ -246,9 +250,8 @@ public sealed class MonthlyRecapCampaign(
         string Link(string path) => links.Web(path, CampaignName, row.PeriodKey);
         var highlights = current.Highlights;
 
-        // December's recap goes out in early January, when the year's snapshot is final.
         var year = month.Year;
-        var finalYear = month.Month == 12 && await db.YearRecaps.AnyAsync(r => r.UserId == row.UserId && r.Year == year, ct)
+        var finalYear = month.Month == 12 && await HasFullYearAsync(row.UserId, year, zone, ct)
             ? new FinalYearRecapLink(year, Link($"/year/{year.ToString(CultureInfo.InvariantCulture)}"))
             : null;
 
@@ -280,6 +283,27 @@ public sealed class MonthlyRecapCampaign(
         var exposure = new JsonObject { ["month"] = row.PeriodKey, ["printCount"] = printCount };
 
         return new RenderedEmail(MonthlyRecapTemplates.Subject(model), html, text, PreferenceSettingTypeId, exposure);
+    }
+
+    /// <summary>
+    /// Whether the user's recap for <paramref name="year"/> covers the whole year. December's recap
+    /// goes out on Jan 1 at the local send hour, before the nightly run has seen the year end in
+    /// most zones, so a row written before the local year ended is recomputed here first (the
+    /// on-request path). Final rows (three days on) qualify as they are.
+    /// </summary>
+    private async Task<bool> HasFullYearAsync(long userId, int year, TimeZoneInfo zone, CancellationToken ct)
+    {
+        var settings = yearRecapOptions.Value;
+        if (!settings.Enabled)
+        {
+            return false;
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var row = year == settings.Year
+            ? await yearRecaps.ComputeOneAsync(userId, year, now, ct)
+            : await db.YearRecaps.AsNoTracking().SingleOrDefaultAsync(r => r.UserId == userId && r.Year == year && !r.IsWithdrawn, ct);
+        return row is not null && (row.IsFinal || row.ComputedAt >= YearRecapCalculator.LocalYear(year, zone).To);
     }
 
     private Task<OverviewResponse> OverviewAsync(long userId, DateOnly month, TimeZoneInfo zone, CancellationToken ct)
