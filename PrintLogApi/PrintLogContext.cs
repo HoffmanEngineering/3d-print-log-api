@@ -95,6 +95,12 @@ public class PrintLogContext : DbContext
 
     public DbSet<EmailSuppression> EmailSuppressions { get; set; } = null!;
 
+    public DbSet<YearRecap> YearRecaps { get; set; } = null!;
+
+    public DbSet<YearRecapCommunity> YearRecapCommunities { get; set; } = null!;
+
+    public DbSet<PrintGoal> PrintGoals { get; set; } = null!;
+
     public static int fnNaturalSort(string sortKey)
         => throw new NotSupportedException();
 
@@ -1119,6 +1125,29 @@ public class PrintLogContext : DbContext
         modelBuilder.Entity<UserAchievement>()
             .HasIndex(a => new { a.AchievementKey, a.Tier })
             .HasDatabaseName("IX_UserAchievements_Key_Tier");
+
+        // Year in Prints. One snapshot per user per year; the slug is the public page's key, unique
+        // only where set (most recaps are never published).
+        modelBuilder.Entity<YearRecap>().HasKey(r => new { r.UserId, r.Year });
+        modelBuilder.Entity<YearRecap>()
+            .HasIndex(r => r.PublicSlug)
+            .IsUnique()
+            .HasFilter("[PublicSlug] IS NOT NULL");
+        modelBuilder.Entity<YearRecap>()
+            .HasOne(r => r.User)
+            .WithMany()
+            .HasForeignKey(r => r.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<PrintGoal>()
+            .HasIndex(g => new { g.UserId, g.Year, g.Metric })
+            .IsUnique();
+        modelBuilder.Entity<PrintGoal>().Property(g => g.Target).HasPrecision(18, 2);
+        modelBuilder.Entity<PrintGoal>()
+            .HasOne(g => g.User)
+            .WithMany()
+            .HasForeignKey(g => g.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<UserAchievement>()
             .HasOne(a => a.User)

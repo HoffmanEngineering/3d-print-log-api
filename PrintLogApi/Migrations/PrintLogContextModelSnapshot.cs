@@ -1942,6 +1942,38 @@ namespace PrintLogApi.Migrations
                     b.ToTable("PrintFilament");
                 });
 
+            modelBuilder.Entity("PrintLogApi.Models.PrintGoal", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Metric")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Target")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Year", "Metric")
+                        .IsUnique();
+
+                    b.ToTable("PrintGoals");
+                });
+
             modelBuilder.Entity("PrintLogApi.Models.PrintImage", b =>
                 {
                     b.Property<int>("Id")
@@ -3400,6 +3432,74 @@ namespace PrintLogApi.Migrations
                     b.ToTable("WebhookSubscriptions");
                 });
 
+            modelBuilder.Entity("PrintLogApi.Models.YearRecap", b =>
+                {
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("ComputedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<long?>("FeaturedPrintId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsFinal")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsPublic")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PersonaKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("PublicSlug")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("StatsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("UserId", "Year");
+
+                    b.HasIndex("PublicSlug")
+                        .IsUnique()
+                        .HasFilter("[PublicSlug] IS NOT NULL");
+
+                    b.ToTable("YearRecaps");
+                });
+
+            modelBuilder.Entity("PrintLogApi.Models.YearRecapCommunity", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("ComputedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("EligibleUsers")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsFinal")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("StatsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Year");
+
+                    b.ToTable("YearRecapCommunities");
+                });
+
             modelBuilder.Entity("PrintLogApi.Models.Bridge", b =>
                 {
                     b.HasOne("PrintLogApi.Models.DeviceGrant", "Grant")
@@ -3902,6 +4002,17 @@ namespace PrintLogApi.Migrations
                     b.Navigation("Print");
                 });
 
+            modelBuilder.Entity("PrintLogApi.Models.PrintGoal", b =>
+                {
+                    b.HasOne("PrintLogApi.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("PrintLogApi.Models.PrintImage", b =>
                 {
                     b.HasOne("PrintLogApi.Models.User", "CreatedBy")
@@ -4289,6 +4400,17 @@ namespace PrintLogApi.Migrations
                 });
 
             modelBuilder.Entity("PrintLogApi.Models.WebhookSubscription", b =>
+                {
+                    b.HasOne("PrintLogApi.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("PrintLogApi.Models.YearRecap", b =>
                 {
                     b.HasOne("PrintLogApi.Models.User", "User")
                         .WithMany()
