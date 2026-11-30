@@ -77,6 +77,24 @@ public class InMemoryBlobStorageService : IBlobStorageService
         }
     }
 
+    /// <summary>Every <c>container/prefix</c> listed by prefix, so a test can see a caller did not list a whole container.</summary>
+    public ConcurrentQueue<string> ListedPrefixes { get; } = new();
+
+    public async IAsyncEnumerable<StoredBlob> ListBlobsAsync(
+        string containerName,
+        string prefix,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ListedPrefixes.Enqueue($"{containerName}/{prefix}");
+        await foreach (var blob in ListBlobsAsync(containerName, cancellationToken))
+        {
+            if (blob.Name.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                yield return blob;
+            }
+        }
+    }
+
     private async Task<BlobUploadResult> UploadCoreAsync(
         string containerName, string blobName, Stream stream, IReadOnlyDictionary<string, string>? metadata)
     {

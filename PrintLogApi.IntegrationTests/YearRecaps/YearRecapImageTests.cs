@@ -103,6 +103,56 @@ public class YearRecapImageTests : IClassFixture<YearRecapClockFactory>
         Assert.NotEmpty(YearRecapImageRenderer.Render(Model(photo: [1, 2, 3]), kind));
     }
 
+    // M4: whatever is drawn has a glyph in the font it is drawn with (no tofu boxes on Linux, where
+    // there are no system fonts to fall back on).
+    [Theory]
+    [InlineData("Ada Lovelace", "Ada Lovelace")]
+    [InlineData("Ада Лавлейс", "Ада Лавлейс")]
+    [InlineData("Αδα Λάβλεϊς", "Αδα Λάβλεϊς")]
+    [InlineData("Ada 🖨️ Lovelace", "Ada Lovelace")]
+    [InlineData("👩‍🔧", null)]
+    [InlineData("山田 太郎", null)]
+    [InlineData("山田 太郎 🖨️", null)]
+    public void Drawable_KeepsWhatTheBundledFontsCanDraw(string name, string? expected)
+    {
+        var drawable = YearRecapImageRenderer.Drawable(name);
+
+        Assert.Equal(expected, drawable);
+        if (drawable is not null)
+        {
+            Assert.True(YearRecapImageRenderer.TypefaceFor(drawable, bold: false).ContainsGlyphs(drawable));
+            Assert.True(YearRecapImageRenderer.TypefaceFor(drawable, bold: true).ContainsGlyphs(drawable));
+        }
+    }
+
+    [Fact]
+    public void TheFallbackName_IsDrawable()
+        => Assert.Equal(PublicYearRecapService.UnnamedMaker, YearRecapImageRenderer.Drawable(PublicYearRecapService.UnnamedMaker));
+
+    [Theory]
+    [InlineData(RecapImageKind.Story)]
+    [InlineData(RecapImageKind.Social)]
+    public void Renders_ALongNameOfAccentedAndCyrillicLetters(RecapImageKind kind)
+        => Assert.NotEmpty(YearRecapImageRenderer.Render(Model(name: string.Concat(Enumerable.Repeat("Ё́ле́на ", 40))), kind));
+
+    // M5: a large photo is decoded at about the size it is drawn, not at full resolution.
+    [Fact]
+    public void DecodePhoto_ScalesDownToTheTarget()
+    {
+        using var bitmap = YearRecapImageRenderer.DecodePhoto(Photo(4000, 3000), new SKSizeI(900, 520));
+
+        Assert.NotNull(bitmap);
+        Assert.True(bitmap.Width >= 900 && bitmap.Height >= 520, $"{bitmap.Width}x{bitmap.Height}");
+        Assert.True(bitmap.Width <= 2000, $"{bitmap.Width}x{bitmap.Height}");
+    }
+
+    [Fact]
+    public void DecodePhoto_ASmallPhotoIsNotUpscaled()
+    {
+        using var bitmap = YearRecapImageRenderer.DecodePhoto(Photo(300, 200), new SKSizeI(900, 520));
+        Assert.Equal((300, 200), (bitmap!.Width, bitmap.Height));
+    }
+
     [Fact]
     public void Stats_Format()
     {
@@ -259,6 +309,7 @@ public class YearRecapImageTests : IClassFixture<YearRecapClockFactory>
             .DeleteAllDataForUser(await db.Users.SingleAsync(u => u.Id == user.Id, Ct));
 
         Assert.DoesNotContain(Blobs.Blobs.Keys, k => k.StartsWith(prefix, StringComparison.Ordinal));
+        Assert.Contains(prefix, Blobs.ListedPrefixes);
     }
 }
 
@@ -281,6 +332,8 @@ public class YearRecapImagePreviewWriter
             ("portrait-photo", YearRecapImageTests.Model(YearRecapImageTests.Photo(900, 1600)) with { PersonaKey = PersonaRules.NightShift, PersonaTitle = "The Night Shift" }),
             ("no-photo", YearRecapImageTests.Model() with { PersonaKey = PersonaRules.MaterialPurist, PersonaTitle = "PETG Purist" }),
             ("long-name", YearRecapImageTests.Model(YearRecapImageTests.Photo(), name: "Maximilian Alexander von Habsburg-Lothringen the Third")),
+            ("cyrillic-name", YearRecapImageTests.Model(name: "Елена Прохорова 🖨️")),
+            ("cjk-name", YearRecapImageTests.Model(name: "山田 太郎")),
             ("empty", new RecapImageModel("", 2026, PersonaRules.Maker, "The Maker", 1, 0.5, 3, [], null)),
         };
 

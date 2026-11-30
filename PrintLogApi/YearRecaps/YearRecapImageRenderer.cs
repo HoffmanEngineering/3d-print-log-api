@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Text;
 using SkiaSharp;
 
 namespace PrintLogApi.YearRecaps;
@@ -49,6 +50,11 @@ public static class YearRecapImageRenderer
     private static readonly Lazy<SKTypeface> Regular = new(() => LoadFont("Roboto-Regular.ttf"));
     private static readonly Lazy<SKTypeface> Bold = new(() => LoadFont("Roboto-Bold.ttf"));
 
+    // Noto Sans covers Latin, Greek and Cyrillic. CJK, Arabic and other scripts are not bundled (a
+    // CJK font is ~10 MB per weight); a name in them is drawn as the anonymous maker instead.
+    private static readonly Lazy<SKTypeface> NotoRegular = new(() => LoadFont("NotoSans-Regular.ttf"));
+    private static readonly Lazy<SKTypeface> NotoBold = new(() => LoadFont("NotoSans-Bold.ttf"));
+
     /// <summary>The fallback circle's color per persona, drawn only if a persona's bundled art is missing.</summary>
     private static readonly Dictionary<string, SKColor> PersonaColors = new(StringComparer.Ordinal)
     {
@@ -69,7 +75,14 @@ public static class YearRecapImageRenderer
         var canvas = surface.Canvas;
         DrawBackground(canvas, width, height);
 
-        using var photo = DecodePhoto(m.FeaturedImage);
+        m = m with
+        {
+            DisplayName = string.IsNullOrWhiteSpace(m.DisplayName) ? m.DisplayName : Drawable(m.DisplayName) ?? PublicYearRecapService.UnnamedMaker,
+            PersonaTitle = Drawable(m.PersonaTitle) ?? Drawable(PersonaRules.Title(m.PersonaKey)) ?? "",
+        };
+
+        // Decoded at about the size it is drawn: a 12 MP photo would otherwise cost ~48 MB.
+        using var photo = DecodePhoto(m.FeaturedImage, kind == RecapImageKind.Story ? new SKSizeI(900, 520) : new SKSizeI(400, 520));
         if (kind == RecapImageKind.Story)
         {
             DrawStory(canvas, m, photo);
@@ -265,6 +278,12 @@ public static class YearRecapImageRenderer
             return;
         }
 
+        if (Drawable(text) is not { } drawable)
+        {
+            return;
+        }
+
+        text = drawable;
         var typeface = TypefaceFor(text, bold);
         using var font = new SKFont(typeface, size) { Subpixel = true };
         while (font.MeasureText(text) > maxWidth && font.Size > size * 0.6f)
@@ -274,29 +293,81 @@ public static class YearRecapImageRenderer
 
         if (font.MeasureText(text) > maxWidth)
         {
-            var cut = text;
-            while (cut.Length > 1 && font.MeasureText(cut + "…") > maxWidth)
+            // Cut whole text elements, so a surrogate pair or a letter with its accent never splits.
+            var elements = TextElements(text);
+            var count = elements.Count;
+            while (count > 1 && font.MeasureText(string.Concat(elements.Take(count)) + "…") > maxWidth)
             {
-                cut = cut[..^1];
+                count--;
             }
-            text = cut.TrimEnd() + "…";
+            text = string.Concat(elements.Take(count)).TrimEnd() + "…";
         }
 
         using var paint = new SKPaint { Color = color, IsAntialias = true };
         canvas.DrawText(text, x, baseline, align, font, paint);
     }
 
-    /// <summary>Roboto, or a system font that has the glyphs Roboto's Latin subset lacks (names in other scripts).</summary>
-    private static SKTypeface TypefaceFor(string text, bool bold)
+    /// <summary>
+    /// Roboto when it has every glyph, else Noto Sans. Only bundled fonts: the App Service image
+    /// has no fonts of its own, so a system fallback would draw boxes there and not on a dev machine.
+    /// </summary>
+    internal static SKTypeface TypefaceFor(string text, bool bold)
     {
         var roboto = bold ? Bold.Value : Regular.Value;
-        if (roboto.ContainsGlyphs(text))
+        return roboto.ContainsGlyphs(text) ? roboto : bold ? NotoBold.Value : NotoRegular.Value;
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> as the bundled fonts can draw it: symbols they have no glyph for
+    /// (emoji, their joiners and variation selectors) are dropped; null when a letter or digit
+    /// still has no glyph (a script that is not bundled) or nothing is left.
+    /// </summary>
+    internal static string? Drawable(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
         {
-            return roboto;
+            return null;
         }
 
-        var missing = text.EnumerateRunes().FirstOrDefault(r => !roboto.ContainsGlyph(r.Value));
-        return SKFontManager.Default.MatchCharacter(null, bold ? SKFontStyle.Bold : SKFontStyle.Normal, null, missing.Value) ?? roboto;
+        var kept = new StringBuilder(text.Length);
+        foreach (var rune in text.EnumerateRunes())
+        {
+            // Joiners and other invisible format characters: nothing to draw, and left behind by
+            // a dropped emoji they would make a name of nothing look like a name.
+            if (Rune.GetUnicodeCategory(rune) == UnicodeCategory.Format)
+            {
+                continue;
+            }
+
+            if (Regular.Value.ContainsGlyph(rune.Value) || NotoRegular.Value.ContainsGlyph(rune.Value))
+            {
+                kept.Append(rune.ToString());
+                continue;
+            }
+
+            switch (Rune.GetUnicodeCategory(rune))
+            {
+                case UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter or UnicodeCategory.TitlecaseLetter
+                    or UnicodeCategory.ModifierLetter or UnicodeCategory.OtherLetter
+                    or UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber:
+                    return null;
+            }
+        }
+
+        var result = string.Join(' ', kept.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return result.Length == 0 ? null : result;
+    }
+
+    private static List<string> TextElements(string text)
+    {
+        var elements = new List<string>();
+        var e = StringInfo.GetTextElementEnumerator(text);
+        while (e.MoveNext())
+        {
+            elements.Add(e.GetTextElement());
+        }
+
+        return elements;
     }
 
     /// <summary>
@@ -304,7 +375,7 @@ public static class YearRecapImageRenderer
     /// without one rather than failing it. Stored print images are already upright (the upload
     /// pipeline applies the EXIF orientation and drops the tag).
     /// </summary>
-    private static SKBitmap? DecodePhoto(byte[]? bytes)
+    internal static SKBitmap? DecodePhoto(byte[]? bytes, SKSizeI target)
     {
         if (bytes is not { Length: > 0 })
         {
@@ -312,7 +383,31 @@ public static class YearRecapImageRenderer
         }
 
         using var codec = SKCodec.Create(new SKMemoryStream(bytes));
-        return codec is null ? null : SKBitmap.Decode(codec);
+        if (codec is null)
+        {
+            return null;
+        }
+
+        // The codec decodes JPEG at 1/2, 1/4 or 1/8 directly; ask for the smallest of those that
+        // still covers the target, so the crop is never upscaled.
+        var info = codec.Info;
+        var scale = Math.Min(1f, Math.Max((float)target.Width / info.Width, (float)target.Height / info.Height));
+        var size = codec.GetScaledDimensions(scale);
+        if (size.Width < target.Width && size.Height < target.Height)
+        {
+            size = info.Size;
+        }
+
+        var bitmap = new SKBitmap(info.WithSize(size).WithColorType(SKColorType.Rgba8888).WithAlphaType(SKAlphaType.Premul));
+        var result = codec.GetPixels(bitmap.Info, bitmap.GetPixels());
+        if (result is SKCodecResult.Success or SKCodecResult.IncompleteInput)
+        {
+            return bitmap;
+        }
+
+        // A size the codec cannot produce directly: decode in full and let the draw scale it.
+        bitmap.Dispose();
+        return SKBitmap.Decode(codec);
     }
 
     private static SKTypeface LoadFont(string file)

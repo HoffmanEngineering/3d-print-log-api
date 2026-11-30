@@ -98,11 +98,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Year in Prints share images (YearRecapImageRenderer): the brand font (Roboto, OFL-1.1,
-         license beside it) and the persona art, read from the assembly. Logical names pinned. -->
+    <!-- Year in Prints share images (YearRecapImageRenderer): the brand font (Roboto's Latin
+         subset), Noto Sans for Greek and Cyrillic names (both OFL-1.1, licenses beside them) and
+         the persona art, read from the assembly. Logical names pinned. -->
     <EmbeddedResource Include="Assets\Fonts\*.ttf" LogicalName="PrintLogApi.Assets.Fonts.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Assets\YearRecap\personas\*.png" LogicalName="PrintLogApi.Assets.YearRecap.personas.%(Filename)%(Extension)" />
     <None Include="Assets\Fonts\Roboto-OFL.txt" />
+    <None Include="Assets\Fonts\NotoSans-OFL.txt" />
   </ItemGroup>
 
 </Project>

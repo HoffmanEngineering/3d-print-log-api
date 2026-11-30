@@ -760,14 +760,10 @@ public class UserDeletionService : IUserDeletionService
     }
 
     /// <summary>
-    /// Deletes print, project or profile image blobs from their fixed container. Paths are either
-    /// "container/name" or a bare name; the file name is the blob name either way. Failures are
-    /// logged and skipped, as everywhere else in account deletion.
-    /// </summary>
-    /// <summary>
     /// The user's rendered Year in Prints share images. Their names hold a hash of what they show,
-    /// so they are found by the <c>{userId}/</c> prefix rather than from a row. Best effort, as for
-    /// the other blobs: a failure is logged and the deletion carries on.
+    /// so they are found by the <c>{userId}/</c> prefix (listed by the storage service, not the
+    /// whole container) rather than from a row. Best effort, as for the other blobs: a failure is
+    /// logged and the deletion carries on.
     /// </summary>
     private async Task DeleteYearRecapImagesAsync(long userId)
     {
@@ -775,12 +771,9 @@ public class UserDeletionService : IUserDeletionService
         try
         {
             var names = new List<string>();
-            await foreach (var blob in _blobStorageService.ListBlobsAsync(YearRecaps.YearRecapImageStore.Container))
+            await foreach (var blob in _blobStorageService.ListBlobsAsync(YearRecaps.YearRecapImageStore.Container, prefix))
             {
-                if (blob.Name.StartsWith(prefix, StringComparison.Ordinal))
-                {
-                    names.Add(blob.Name);
-                }
+                names.Add(blob.Name);
             }
 
             foreach (var name in names)
@@ -794,6 +787,11 @@ public class UserDeletionService : IUserDeletionService
         }
     }
 
+    /// <summary>
+    /// Deletes print, project or profile image blobs from their fixed container. Paths are either
+    /// "container/name" or a bare name; the file name is the blob name either way. Failures are
+    /// logged and skipped, as everywhere else in account deletion.
+    /// </summary>
     private async Task DeleteImageBlobsAsync(string containerName, IEnumerable<string?> paths)
     {
         var names = paths
