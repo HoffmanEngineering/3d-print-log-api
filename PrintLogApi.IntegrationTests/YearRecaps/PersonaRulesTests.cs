@@ -112,4 +112,14 @@ public class PersonaRulesTests
         Assert.Equal("The Maker", PersonaRules.Title(PersonaRules.Maker));
         Assert.Equal(8, PersonaRules.Keys.Count);
     }
+
+    // Production's material type labels carry a description ("PLA (Polylactic Acid)"), which made
+    // "PLA (Polylactic Acid) Purist" the most common purist title in the first 2026 run.
+    [Theory]
+    [InlineData("PLA (Polylactic Acid)", "PLA Purist")]
+    [InlineData("  PETG (Polyethylene Terephthalate Glycol)  ", "PETG Purist")]
+    [InlineData("PLA+", "PLA+ Purist")]
+    [InlineData("(Unnamed)", "(Unnamed) Purist")]
+    public void PuristTitle_DropsTheMaterialsDescription(string material, string expected)
+        => Assert.Equal(expected, PersonaRules.Title(PersonaRules.MaterialPurist, material));
 }

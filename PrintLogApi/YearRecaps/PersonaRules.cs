@@ -40,11 +40,22 @@ public static class PersonaRules
         NightShift => "The Night Shift",
         Marathoner => "Marathoner",
         PrototypeMachine => "Prototype Machine",
-        MaterialPurist => string.IsNullOrWhiteSpace(material) ? "Material Purist" : $"{material.Trim()} Purist",
+        MaterialPurist => string.IsNullOrWhiteSpace(material) ? "Material Purist" : $"{ShortMaterial(material)} Purist",
         RainbowMaker => "Rainbow Maker",
         ComebackKid => "Comeback Kid",
         _ => "The Maker",
     };
+
+    /// <summary>
+    /// A material type label without its trailing description: "PLA (Polylactic Acid)" becomes
+    /// "PLA". A label that is nothing but a parenthetical is kept whole.
+    /// </summary>
+    private static string ShortMaterial(string material)
+    {
+        var label = material.Trim();
+        var open = label.IndexOf(" (", StringComparison.Ordinal);
+        return open > 0 && label.EndsWith(')') ? label[..open].TrimEnd() : label;
+    }
 
     public static string Choose(YearRecapStats s)
     {
