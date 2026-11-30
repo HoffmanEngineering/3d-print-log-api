@@ -50,6 +50,15 @@ switch telemetry off sends there. Code: `Telemetry/`, wired in `Startup.Configur
   (`MetricsTests`). Count things with `TelemetryClient.TrackEvent`, and record a sampled or summed
   value with `TelemetryClient.GetMetric` (pre-aggregated per minute, e.g. `Email_OutboxPending`,
   `Spoolman_OpenSockets`, `Spoolman_UseMm`).
+- **Telemetry initializers read the current `HttpContext` on whatever thread tracks the item.**
+  Work started inside a request (`Task.Run`, a fire-and-forget task, a singleton built lazily that
+  starts one) inherits that request's `IHttpContextAccessor`, so if it logs or tracks while the
+  request is still running, two threads use one `HttpContext`, which is not thread-safe. That is
+  how AutoMapper 16.3's background license check, built by the first request to resolve `IMapper`,
+  made `ApiKeyMiddleware` throw a `NullReferenceException` from `Request.Query` at random in CI.
+  `Startup.Configure` now builds the mapper configuration before serving
+  (`RequestExecutionContextLeakTests`). Build such singletons at startup, or start the work under
+  `ExecutionContext.SuppressFlow()`.
 
 ### Querying it (KQL)
 
