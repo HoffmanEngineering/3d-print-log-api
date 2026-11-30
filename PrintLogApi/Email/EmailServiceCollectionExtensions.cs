@@ -34,6 +34,7 @@ public static class EmailServiceCollectionExtensions
         services.AddScoped<IEmailCampaign, MonthlyRecapCampaign>();
         services.AddScoped<IEmailCampaign, PrinterSilentCampaign>();
         services.AddScoped<IEmailCampaign, DevicePairedCampaign>();
+        services.AddScoped<IEmailCampaign, YearRecapCampaign>();
 
         services.AddScoped<CampaignEvaluator>();
         services.AddHostedService<CampaignEvaluatorService>();

@@ -135,6 +135,13 @@ public sealed class RateLimitOptions
 public sealed class CampaignOptions
 {
     public bool Enabled { get; set; }
+
+    /// <summary>
+    /// The local date a one-off campaign sends on, at <see cref="EmailOptions.LocalSendHour"/> in
+    /// each user's zone. Read only by <c>year-recap</c> (<c>Email__Campaigns__year_recap__SendDate</c>),
+    /// which falls back to its own default when this is not set.
+    /// </summary>
+    public DateOnly? SendDate { get; set; }
 }
 
 public sealed class EmailOptionsValidator : IValidateOptions<EmailOptions>

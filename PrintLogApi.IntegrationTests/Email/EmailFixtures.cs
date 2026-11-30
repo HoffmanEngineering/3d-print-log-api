@@ -53,7 +53,44 @@ internal static class EmailFixtures
             sp => DevicePairedTemplates.RenderAsync(sp.GetRequiredService<IEmailTemplateRenderer>(), paired, DevicePairedCampaignTests.SecurityFooter),
             [DevicePairedTemplates.Subject(paired), paired.DeviceName, paired.When]));
 
+        foreach (var (variant, name) in new[] { (YearRecapVariant.Standard, "year-recap"), (YearRecapVariant.Light, "year-recap-light"), (YearRecapVariant.Quiet, "year-recap-quiet") })
+        {
+            var model = YearRecapCampaignTests.GoldenModel(variant);
+            list.Add(new Fixture(
+                name,
+                sp => YearRecapTemplates.RenderAsync(sp.GetRequiredService<IEmailTemplateRenderer>(), model, CampaignTestData.Footer),
+                [.. YearRecapShows(model)]));
+        }
+
         return list;
+    }
+
+    private static IEnumerable<string> YearRecapShows(YearRecapEmailModel m)
+    {
+        yield return YearRecapTemplates.Headline(m);
+        yield return m.PersonaTitle;
+        yield return YearRecapTemplates.CtaLabel(m);
+        if (m.Variant == YearRecapVariant.Light)
+        {
+            yield return YearRecapTemplates.LightLine(m);
+        }
+        else
+        {
+            foreach (var stat in YearRecapTemplates.Stats(m))
+            {
+                yield return stat.Value;
+            }
+        }
+
+        if (YearRecapTemplates.CommunityLine(m) is { } community)
+        {
+            yield return community;
+        }
+
+        if (YearRecapTemplates.QuietLine(m) is { } quiet)
+        {
+            yield return quiet;
+        }
     }
 
     // The headline, every number and every shown badge title; the model is only built to read

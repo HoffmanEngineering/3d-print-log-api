@@ -1,0 +1,26 @@
+Your 2026 in prints
+
+Hi Ada,
+
+Your year is in. You were a Rainbow Maker.
+
+- 142 prints
+- 610h of print time
+- 12.4 kg of filament (4.2 km)
+
+Your colors: Red, Blue, Yellow, Black, White, Green
+
+Your printers have been quiet since September.
+Connect a printer so prints log themselves: https://www.3dprintlog.test/docs/printlog-bridge?utm_source=email&utm_medium=email&utm_campaign=year-recap&utm_content=2026
+
+See your 2026 in prints: https://www.3dprintlog.test/year/2026?utm_source=email&utm_medium=email&utm_campaign=year-recap&utm_content=2026
+
+--
+YouTube: https://www.youtube.com/@hoffmanengineering
+GitHub: https://github.com/HoffmanEngineering/3d-print-log-ui
+Blog: https://hoffman.engineering/
+
+You're receiving this because of a test.
+Manage email preferences: https://www.3dprintlog.test/email-preferences#m=MANAGE
+Unsubscribe: https://www.3dprintlog.test/email-preferences#u=UNSUB
+PO Box 0, Testville, USA
