@@ -135,6 +135,34 @@ public sealed class RateLimitOptions
 public sealed class CampaignOptions
 {
     public bool Enabled { get; set; }
+
+    /// <summary>
+    /// The local date a one-off campaign sends on, at <see cref="EmailOptions.LocalSendHour"/> in
+    /// each user's zone. Read only by <c>year-recap</c> (<c>Email__Campaigns__year_recap__SendDate</c>),
+    /// which falls back to its own default when this is not set.
+    /// </summary>
+    public DateOnly? SendDate { get; set; }
+
+    /// <summary>
+    /// <c>year-recap</c> only: send a test of the email now to the allow-listed users
+    /// (<c>Email__Campaigns__year_recap__TestSend__Enabled</c>). It never touches the real send.
+    /// </summary>
+    public YearRecapTestSendOptions? TestSend { get; set; }
+}
+
+public sealed class YearRecapTestSendOptions
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// Who gets the test (<c>..._TestSend__UserIds__0</c>). Its own list, not
+    /// <see cref="EmailOptions.AllowListUserIds"/>, which would hold every other user's email
+    /// while it is set. Empty sends nothing.
+    /// </summary>
+    public long[] UserIds { get; set; } = [];
+
+    /// <summary>The variant to send; null sends each user the one they would get.</summary>
+    public Campaigns.YearRecapVariant? Variant { get; set; }
 }
 
 public sealed class EmailOptionsValidator : IValidateOptions<EmailOptions>

@@ -5,6 +5,7 @@ using PrintLogApi.Email.Templates;
 using PrintLogApi.Email.Tokens;
 using PrintLogApi.IntegrationTests.Email.Golden;
 using PrintLogApi.Models;
+using PrintLogApi.YearRecaps;
 using Xunit;
 
 namespace PrintLogApi.IntegrationTests.Email.Campaigns;
@@ -27,9 +28,9 @@ public class PrinterSilentCampaignTests : IClassFixture<CustomWebApplicationFact
         PostalAddress = "PO Box 0, Testville, USA",
     };
 
-    private static PrinterSilentCampaign Campaign(IServiceScope scope)
+    private static PrinterSilentCampaign Campaign(IServiceScope scope, EmailOptions? settings = null)
     {
-        var wrapped = Microsoft.Extensions.Options.Options.Create(Options());
+        var wrapped = Microsoft.Extensions.Options.Options.Create(settings ?? Options());
         var sp = scope.ServiceProvider;
         var links = new EmailLinkBuilder(wrapped);
         return new PrinterSilentCampaign(
@@ -37,7 +38,9 @@ public class PrinterSilentCampaignTests : IClassFixture<CustomWebApplicationFact
             sp.GetRequiredService<IEmailTemplateRenderer>(),
             new EmailFooterFactory(links, sp.GetRequiredService<IEmailTokenService>(), wrapped),
             links,
-            wrapped);
+            wrapped,
+            Microsoft.Extensions.Options.Options.Create(new YearRecapOptions { Year = 2026 }),
+            sp.GetRequiredService<IEmailPreferenceService>());
     }
 
     /// <summary>A user with one active printer whose last automated print was <paramref name="ago"/> before <see cref="Now"/>, preceded by <paramref name="earlier"/> more within 90 days.</summary>
@@ -56,10 +59,164 @@ public class PrinterSilentCampaignTests : IClassFixture<CustomWebApplicationFact
         return (user, printer);
     }
 
-    private async Task<List<DueEmail>> DueForAsync(long userId, DateTimeOffset? now = null)
+    private async Task<List<DueEmail>> DueForAsync(long userId, DateTimeOffset? now = null, EmailOptions? settings = null)
     {
         using var scope = _factory.Services.CreateScope();
-        return (await Campaign(scope).FindDueAsync(now ?? Now, Ct)).Where(d => d.UserId == userId).ToList();
+        return (await Campaign(scope, settings).FindDueAsync(now ?? Now, Ct)).Where(d => d.UserId == userId).ToList();
+    }
+
+    // ---------- year recap deferral ----------
+
+    // The notice gate is off so a fresh test user is one the recap would reach.
+    private static EmailOptions WithYearRecap(bool campaignOn = true)
+    {
+        var settings = Options();
+        settings.Notice.Required = false;
+        settings.HoldoutPercent = 0;
+        settings.Campaigns[EmailOptions.CampaignKey(YearRecapCampaign.CampaignName)] = new CampaignOptions { Enabled = campaignOn };
+        return settings;
+    }
+
+    /// <summary>A user silent 15 days before <paramref name="now"/>, with a 2026 year recap row.</summary>
+    private async Task<User> SilentWithRecapAsync(DateTimeOffset now)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+        var user = await EmailTestData.CreateUserAsync(db);
+        var printer = await CampaignTestData.PrinterAsync(db, user.Id);
+        foreach (var days in new[] { 15, 25, 35 })
+        {
+            await CampaignTestData.PrintAsync(db, user.Id, printer.Id, now.AddDays(-days), PrintSource.Moonraker);
+        }
+        db.YearRecaps.Add(new YearRecap { UserId = user.Id, Year = 2026, StatsJson = "{}", PersonaKey = "maker", ComputedAt = now, Version = 1 });
+        await db.SaveChangesAsync(Ct);
+        return user;
+    }
+
+    // Dec 15 09:00 Chicago is 15:00Z; the cap window is 3 days.
+    [Fact]
+    public async Task Deferred_WhenTheYearRecapIsScheduledWithinTheCapWindow()
+    {
+        var now = new DateTimeOffset(2026, 12, 14, 15, 0, 0, TimeSpan.Zero);
+        var user = await SilentWithRecapAsync(now);
+
+        Assert.Empty(await DueForAsync(user.Id, now, WithYearRecap()));
+    }
+
+    [Fact]
+    public async Task Due_WhenTheYearRecapIsOutsideTheCapWindow()
+    {
+        var now = new DateTimeOffset(2026, 12, 5, 15, 0, 0, TimeSpan.Zero);
+        var user = await SilentWithRecapAsync(now);
+
+        Assert.Single(await DueForAsync(user.Id, now, WithYearRecap()));
+    }
+
+    [Fact]
+    public async Task Due_NearTheSendDate_WhenTheYearRecapCampaignIsOff()
+    {
+        var now = new DateTimeOffset(2026, 12, 14, 15, 0, 0, TimeSpan.Zero);
+        var user = await SilentWithRecapAsync(now);
+
+        Assert.Single(await DueForAsync(user.Id, now, WithYearRecap(campaignOn: false)));
+    }
+
+    // ---------- M2: only users the recap will actually reach are held ----------
+
+    private static readonly DateTimeOffset NearSend = new(2026, 12, 14, 15, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task NotDeferred_WhenTheUserTurnedRecapsOff()
+    {
+        var user = await SilentWithRecapAsync(NearSend);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IEmailPreferenceService>().SetAsync(user.Id, EmailSettingTypes.MonthlyRecap, false, Ct);
+        }
+
+        Assert.Single(await DueForAsync(user.Id, NearSend, WithYearRecap()));
+    }
+
+    [Fact]
+    public async Task NotDeferred_ForAHoldoutUser()
+    {
+        var user = await SilentWithRecapAsync(NearSend);
+        var settings = WithYearRecap();
+        settings.HoldoutPercent = 100;
+
+        Assert.Single(await DueForAsync(user.Id, NearSend, settings));
+    }
+
+    [Fact]
+    public async Task NotDeferred_WhenTheNoticeIsRequiredAndUnseen()
+    {
+        var user = await SilentWithRecapAsync(NearSend);
+        var settings = WithYearRecap();
+        settings.Notice.Required = true;
+
+        Assert.Single(await DueForAsync(user.Id, NearSend, settings));
+    }
+
+    [Fact]
+    public async Task NotDeferred_ForAnUnverifiedAddress()
+    {
+        var user = await SilentWithRecapAsync(NearSend);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<PrintLogContext>().Users.Where(u => u.Id == user.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.EmailVerified, false), Ct);
+        }
+
+        Assert.Single(await DueForAsync(user.Id, NearSend, WithYearRecap()));
+    }
+
+    [Fact]
+    public async Task NotDeferred_OutsideTheAllowList()
+    {
+        var user = await SilentWithRecapAsync(NearSend);
+        var settings = WithYearRecap();
+        settings.AllowListUserIds = [-1];
+
+        Assert.Single(await DueForAsync(user.Id, NearSend, settings));
+    }
+
+    // A recap sent two days ago is placed by SentAt, even though it was queued long before.
+    [Fact]
+    public async Task ASentRecap_IsPlacedBySentAt()
+    {
+        var (user, _) = await SilentAsync(TimeSpan.FromDays(15));
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+            var row = EmailTestData.OutboxRow(user.Id, YearRecapCampaign.CampaignName, "2026", Now.AddDays(-10));
+            row.Status = EmailOutboxStatus.Sent;
+            row.SentAt = Now.AddDays(-2);
+            db.EmailOutbox.Add(row);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Assert.Empty(await DueForAsync(user.Id, settings: WithYearRecap(campaignOn: false)));
+    }
+
+    [Theory]
+    [InlineData(EmailOutboxStatus.Pending, 1, false)]
+    [InlineData(EmailOutboxStatus.Sent, -2, false)]
+    [InlineData(EmailOutboxStatus.Skipped, 1, true)]
+    [InlineData(EmailOutboxStatus.Pending, 5, true)]
+    public async Task Deferred_ByAQueuedOrSentYearRecapWithinTheCapWindow(EmailOutboxStatus status, int daysFromNow, bool due)
+    {
+        var (user, _) = await SilentAsync(TimeSpan.FromDays(15));
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+            var row = EmailTestData.OutboxRow(user.Id, YearRecapCampaign.CampaignName, "2026", Now.AddDays(daysFromNow));
+            row.Status = status;
+            row.SentAt = status == EmailOutboxStatus.Sent ? row.SendAfter : null;
+            db.EmailOutbox.Add(row);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Assert.Equal(due, (await DueForAsync(user.Id, settings: WithYearRecap(campaignOn: false))).Count == 1);
     }
 
     [Fact]

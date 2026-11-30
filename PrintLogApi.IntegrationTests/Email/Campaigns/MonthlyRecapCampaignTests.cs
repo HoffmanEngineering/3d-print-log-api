@@ -6,9 +6,11 @@ using PrintLogApi.Email.Campaigns;
 using PrintLogApi.Email.Outbox;
 using PrintLogApi.Email.Templates;
 using PrintLogApi.Email.Tokens;
+using PrintLogApi.IntegrationTests.Analytics;
 using PrintLogApi.IntegrationTests.Email.Golden;
 using PrintLogApi.Models;
 using PrintLogApi.Services.Analytics;
+using PrintLogApi.YearRecaps;
 using Xunit;
 
 namespace PrintLogApi.IntegrationTests.Email.Campaigns;
@@ -28,7 +30,7 @@ public class MonthlyRecapCampaignTests : IClassFixture<CustomWebApplicationFacto
         PostalAddress = "PO Box 0, Testville, USA",
     };
 
-    private static MonthlyRecapCampaign Campaign(IServiceScope scope)
+    private static MonthlyRecapCampaign Campaign(IServiceScope scope, DateTimeOffset? now = null)
     {
         var wrapped = Microsoft.Extensions.Options.Options.Create(Options());
         var sp = scope.ServiceProvider;
@@ -40,7 +42,10 @@ public class MonthlyRecapCampaignTests : IClassFixture<CustomWebApplicationFacto
             new EmailFooterFactory(links, sp.GetRequiredService<IEmailTokenService>(), wrapped),
             links,
             new EmailAssets(wrapped),
-            wrapped);
+            wrapped,
+            sp.GetRequiredService<YearRecapSnapshotService>(),
+            Microsoft.Extensions.Options.Options.Create(new YearRecapOptions { Enabled = true, Year = 2026 }),
+            now is { } at ? new SettableTimeProvider(at) : TimeProvider.System);
     }
 
     private async Task<(User User, Printer Printer)> UserWithPrintsAsync(string? zone, params DateTimeOffset[] prints)
@@ -66,10 +71,10 @@ public class MonthlyRecapCampaignTests : IClassFixture<CustomWebApplicationFacto
         return (await Campaign(scope).FindDueAsync(now, Ct)).Where(d => d.UserId == userId).ToList();
     }
 
-    private async Task<RenderedEmail?> RenderAsync(long userId, string month)
+    private async Task<RenderedEmail?> RenderAsync(long userId, string month, DateTimeOffset? now = null)
     {
         using var scope = _factory.Services.CreateScope();
-        return await Campaign(scope).RenderAsync(EmailTestData.OutboxRow(userId, "monthly-recap", month), Ct);
+        return await Campaign(scope, now).RenderAsync(EmailTestData.OutboxRow(userId, "monthly-recap", month), Ct);
     }
 
     [Fact]
@@ -256,7 +261,96 @@ public class MonthlyRecapCampaignTests : IClassFixture<CustomWebApplicationFacto
         Assert.Null(await RenderAsync(user.Id, "not-a-month"));
     }
 
+    // ---------- final year recap (December) ----------
+
+    private async Task<long> UserWithRecapAsync(int month, bool recap, bool isFinal = true, DateTimeOffset? computedAt = null)
+    {
+        var (user, _) = await UserWithPrintsAsync(null, new DateTimeOffset(2026, month, 3, 12, 0, 0, TimeSpan.Zero));
+        if (recap)
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+            db.YearRecaps.Add(new YearRecap { UserId = user.Id, Year = 2026, StatsJson = "{}", PersonaKey = "maker", ComputedAt = computedAt ?? DateTimeOffset.UtcNow, Version = 1, IsFinal = isFinal });
+            await db.SaveChangesAsync(Ct);
+        }
+        return user.Id;
+    }
+
+    private async Task<YearRecap> RecapRowAsync(long userId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<PrintLogContext>().YearRecaps.AsNoTracking().SingleAsync(r => r.UserId == userId && r.Year == 2026, Ct);
+    }
+
+    // Jan 1 09:00 in Chicago, when December's recap goes out; the nightly run has not seen the
+    // year end there yet.
+    private static readonly DateTimeOffset NewYearSend = new(2027, 1, 1, 15, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task December_WithAFinalRecap_LinksTheYear()
+    {
+        var email = (await RenderAsync(await UserWithRecapAsync(12, recap: true), "2026-12", NewYearSend))!;
+
+        Assert.Contains("Your full 2026 is ready. See your year in prints: https://www.3dprintlog.test/year/2026?utm_source=email&utm_medium=email&utm_campaign=monthly-recap&utm_content=2026-12", email.Text);
+        Assert.Contains("Your full 2026 is ready.", EmailLayoutRenderingTests.VisibleText(email.Html));
+    }
+
+    // Review item 2: a row written before the user's year ended is recomputed at render, so the
+    // link never points at a recap that is missing the last days of December.
+    [Fact]
+    public async Task December_RecapWrittenBeforeTheYearEnded_IsRecomputedAtRender_ThenLinked()
+    {
+        var userId = await UserWithRecapAsync(12, recap: true, isFinal: false, computedAt: new DateTimeOffset(2026, 12, 31, 9, 0, 0, TimeSpan.Zero));
+
+        var email = (await RenderAsync(userId, "2026-12", NewYearSend))!;
+
+        Assert.Contains("Your full 2026 is ready.", email.Text);
+        var row = await RecapRowAsync(userId);
+        Assert.Equal(NewYearSend, row.ComputedAt);
+        Assert.False(row.IsFinal);
+        Assert.Equal(1, YearRecapJson.ReadStats(row.StatsJson)!.PrintCount);
+    }
+
+    [Fact]
+    public async Task December_BeforeTheUsersYearHasEnded_HasNoBlock()
+    {
+        var userId = await UserWithRecapAsync(12, recap: true, isFinal: false, computedAt: new DateTimeOffset(2026, 12, 31, 14, 0, 0, TimeSpan.Zero));
+
+        var email = (await RenderAsync(userId, "2026-12", new DateTimeOffset(2026, 12, 31, 15, 0, 0, TimeSpan.Zero)))!;
+
+        Assert.DoesNotContain("Your full", email.Text);
+    }
+
+    [Fact]
+    public async Task December_WithoutARowYet_ComputesOne_AndLinks()
+    {
+        var userId = await UserWithRecapAsync(12, recap: false);
+
+        var email = (await RenderAsync(userId, "2026-12", NewYearSend))!;
+
+        Assert.Contains("Your full 2026 is ready.", email.Text);
+        Assert.Equal(NewYearSend, (await RecapRowAsync(userId)).ComputedAt);
+    }
+
+    [Fact]
+    public async Task November_HasNoFinalYearBlock_EvenWithAYearRecap()
+    {
+        var email = (await RenderAsync(await UserWithRecapAsync(11, recap: true), "2026-11", NewYearSend))!;
+        Assert.DoesNotContain("Your full", email.Text);
+        Assert.DoesNotContain("/year/2026", email.Html);
+    }
+
     // ---------- golden ----------
+
+    [Fact]
+    public async Task GoldenDecember()
+    {
+        var renderer = _factory.Services.GetRequiredService<IEmailTemplateRenderer>();
+        var (html, text) = await MonthlyRecapTemplates.RenderAsync(renderer, DecemberModel(), CampaignTestData.Footer);
+
+        GoldenFile.AssertMatches(html, "monthly-recap-december.approved.html");
+        GoldenFile.AssertMatches(text, "monthly-recap-december.approved.txt");
+    }
 
     [Fact]
     public async Task Golden()
@@ -437,6 +531,13 @@ public class MonthlyRecapCampaignTests : IClassFixture<CustomWebApplicationFacto
             MoreBadgeCount = all.Count - MonthlyRecapTemplates.MaxBadges,
         };
     }
+
+    internal static MonthlyRecapModel DecemberModel() => GoldenModel() with
+    {
+        MonthName = "December",
+        PreviousMonthName = "November",
+        FinalYearRecap = new FinalYearRecapLink(2026, "https://www.3dprintlog.test/year/2026"),
+    };
 
     internal static MonthlyRecapModel SparseModel() => GoldenModel() with
     {

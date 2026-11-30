@@ -25,4 +25,10 @@ public sealed class EmailAssets(IOptions<EmailOptions> options)
 
     /// <summary>A badge image, by the file name <see cref="Campaigns.BadgeImage"/> builds.</summary>
     public string Badge(string fileName) => _root + "badges/" + fileName;
+
+    /// <summary>
+    /// A Year in Prints persona's art (<c>PersonaRules</c> keys), exported as PNG by the web app,
+    /// which serves it under <c>assets/email/v1/personas/</c>.
+    /// </summary>
+    public string Persona(string key) => _root + "personas/" + key + ".png";
 }

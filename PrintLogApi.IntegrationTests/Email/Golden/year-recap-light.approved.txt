@@ -1,0 +1,23 @@
+Your 2026 in prints
+
+Hi Ada,
+
+Here's your 2026 so far. You're the Maker.
+
+So far in 2026 you've logged 3 prints and 7h of printing.
+
+Together, 1,234 makers logged 48,210 prints and 190,456 hours of printing, using 3,120 kg of filament.
+
+Your colors: Red
+
+See your 2026 in prints: https://www.3dprintlog.test/year/2026?utm_source=email&utm_medium=email&utm_campaign=year-recap&utm_content=2026
+
+--
+YouTube: https://www.youtube.com/@hoffmanengineering
+GitHub: https://github.com/HoffmanEngineering/3d-print-log-ui
+Blog: https://hoffman.engineering/
+
+You're receiving this because of a test.
+Manage email preferences: https://www.3dprintlog.test/email-preferences#m=MANAGE
+Unsubscribe: https://www.3dprintlog.test/email-preferences#u=UNSUB
+PO Box 0, Testville, USA

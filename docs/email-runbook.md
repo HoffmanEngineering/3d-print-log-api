@@ -246,3 +246,48 @@ SELECT PersonaKey, COUNT(*) FROM YearRecaps
 WHERE Year = 2026 AND JSON_VALUE(StatsJson, '$.isLight') = 'false'
 GROUP BY PersonaKey;
 ```
+
+### The year-recap email
+
+`year-recap` sends once per user with a recap row, period key `2026`, on
+`Email__Campaigns__year_recap__SendDate` (default 2026-12-15) at `LocalSendHour` (09:00) in each
+user's zone. Every zone's send falls within about 26 hours. A queued row lives five days, then
+expires. It is switched by `Email__Campaigns__year_recap__Enabled`.
+
+> **Warning: the `2026` send happens once per user.** Don't test it by moving `SendDate` to
+> today, turning the campaign on with `AllowListUserIds` set, or turning on `DryRun` during the
+> send window. Each of these queues every user's `2026` row. With an allow-list, everyone else's
+> row waits and then expires after five days. With dry run, every row ends `Skipped(dry-run)`.
+> Either way those users never get the year recap, because the key is spent. Use a test send.
+
+**Test send (any day, as often as needed).** Test sends are their own campaign,
+`year-recap-test`. They never queue a `2026` row, never count toward or wait for the frequency
+cap, and skip the holdout.
+
+1. Make sure the recipient has a recap row (`SELECT * FROM YearRecaps WHERE UserId = <id> AND
+   Year = 2026`); opening `/year/2026` once creates it.
+2. Set these App Service settings:
+
+   | Setting | Value |
+   |---|---|
+   | `Email__Campaigns__year_recap__TestSend__UserIds__0` | `<your user id>` |
+   | `Email__Campaigns__year_recap__TestSend__Variant` | `Standard`, `Light` or `Quiet`; leave it unset for the variant the user would really get |
+   | `Email__Campaigns__year_recap__TestSend__Enabled` | `true` |
+
+   Email itself must be on (`Email__Enabled=true`, not dry run).
+3. Within one evaluator tick (15 minutes), the email is queued as `2026-test-<variant>-<utc
+   yyyyMMddHHmm>` and sent by the next dispatch.
+4. To see another variant, change `TestSend__Variant`. The same variant is not queued again within
+   an hour while test sends stay on.
+5. When done, set `TestSend__Enabled=false`, or test emails keep coming hourly.
+
+**Daily cap, before the send date.** Every recap counts against `Email__DailyCap` (per UTC day,
+shared with the other campaigns). Compare:
+
+```sql
+SELECT COUNT(*) FROM YearRecaps WHERE Year = 2026 AND IsWithdrawn = 0;
+```
+
+If that count is above `DailyCap` (or close to it, with monthly recaps and printer alerts on the
+same days), raise the cap for Dec 15 and 16. Rows the cap holds back wait for the next UTC day,
+and any still unsent five days after their send time expire, so those users miss the email.

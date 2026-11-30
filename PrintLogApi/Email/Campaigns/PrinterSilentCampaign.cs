@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using PrintLogApi.Email.Templates;
 using PrintLogApi.Models;
+using PrintLogApi.YearRecaps;
 
 namespace PrintLogApi.Email.Campaigns;
 
@@ -19,7 +20,9 @@ public sealed class PrinterSilentCampaign(
     IEmailTemplateRenderer renderer,
     IEmailFooterFactory footers,
     EmailLinkBuilder links,
-    IOptions<EmailOptions> options) : IEmailCampaign
+    IOptions<EmailOptions> options,
+    IOptions<YearRecapOptions> recapOptions,
+    IEmailPreferenceService preferences) : IEmailCampaign
 {
     public const string CampaignName = "printer-silent";
     private const string KeyPrefix = "silent:";
@@ -116,13 +119,112 @@ public sealed class PrinterSilentCampaign(
         var zones = await EmailUserZones.LoadAsync(db, userIds, ct);
         var settings = options.Value;
 
-        return silentByUser
+        var due = silentByUser
             .Where(kv => !recentlyAlerted.Contains(kv.Key))
             .Select(kv => new DueEmail(
                 kv.Key,
                 KeyPrefix + kv.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 EmailTimeZones.NextLocalHour(now, settings.LocalSendHour, EmailTimeZones.For(zones.GetValueOrDefault(kv.Key), settings.DefaultTimeZone))))
             .ToList();
+        return await WithoutYearRecapNearbyAsync(due, zones, now, ct);
+    }
+
+    /// <summary>
+    /// Drops users whose year recap is queued, sent or scheduled within
+    /// <see cref="EmailOptions.FrequencyCapWindow"/> of this alert: both count toward the cap, and
+    /// whichever went first would push the other out, so the once-a-year email goes and the
+    /// printer alert stands aside (it is due again if the printer is still quiet afterwards).
+    /// </summary>
+    private async Task<List<DueEmail>> WithoutYearRecapNearbyAsync(List<DueEmail> due, Dictionary<long, string?> zones, DateTimeOffset now, CancellationToken ct)
+    {
+        if (due.Count == 0)
+        {
+            return due;
+        }
+
+        var settings = options.Value;
+        var window = settings.FrequencyCapWindow;
+        var userIds = due.Select(d => d.UserId).ToList();
+        var nearby = new Dictionary<long, List<DateTimeOffset>>();
+        void Add(long userId, DateTimeOffset at)
+        {
+            if (!nearby.TryGetValue(userId, out var list))
+            {
+                nearby[userId] = list = [];
+            }
+
+            list.Add(at);
+        }
+
+        // A sent recap is placed by when it went, a queued one by when it may go.
+        var queued = await db.EmailOutbox.AsNoTracking()
+            .Where(o => o.Campaign == YearRecapCampaign.CampaignName
+                && userIds.Contains(o.UserId)
+                && (o.Status == EmailOutboxStatus.Pending || o.Status == EmailOutboxStatus.Sending || o.Status == EmailOutboxStatus.Sent))
+            .Select(o => new { o.UserId, o.Status, o.SendAfter, o.SentAt })
+            .ToListAsync(ct);
+        foreach (var row in queued)
+        {
+            Add(row.UserId, row.Status == EmailOutboxStatus.Sent && row.SentAt is { } sentAt ? sentAt : row.SendAfter);
+        }
+
+        // Not queued yet: the recap is queued only shortly before it goes, so an alert queued a
+        // day or two earlier would otherwise take the cap first.
+        var year = recapOptions.Value.Year;
+        var sendDay = new DateTimeOffset(YearRecapCampaign.SendDateFor(settings, year).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        if (settings.IsCampaignEnabled(YearRecapCampaign.CampaignName) && (now - sendDay).Duration() <= window + TimeSpan.FromDays(2))
+        {
+            var withRecap = await db.YearRecaps.AsNoTracking()
+                .Where(r => r.Year == year && !r.IsWithdrawn && userIds.Contains(r.UserId))
+                .Select(r => r.UserId)
+                .ToListAsync(ct);
+            foreach (var userId in withRecap)
+            {
+                Add(userId, YearRecapCampaign.SendAt(settings, year, EmailTimeZones.For(zones.GetValueOrDefault(userId), settings.DefaultTimeZone)));
+            }
+        }
+
+        var held = due
+            .Where(d => nearby.TryGetValue(d.UserId, out var times) && times.Any(t => (t - d.SendAfter).Duration() <= window))
+            .Select(d => d.UserId)
+            .ToList();
+        var willGetRecap = await WillGetYearRecapAsync(held, ct);
+        return due.Where(d => !willGetRecap.Contains(d.UserId)).ToList();
+    }
+
+    /// <summary>
+    /// The users the dispatcher would actually send the year recap to, by its own gates: a
+    /// verified address, not pending deletion, recaps on, the notice seen when required, on the
+    /// allow-list when there is one, and not in the holdout. Anyone else would get no recap, so
+    /// their printer alert has nothing to stand aside for.
+    /// </summary>
+    private async Task<HashSet<long>> WillGetYearRecapAsync(List<long> userIds, CancellationToken ct)
+    {
+        var result = new HashSet<long>();
+        if (userIds.Count == 0)
+        {
+            return result;
+        }
+
+        var settings = options.Value;
+        var reachable = await db.Users.AsNoTracking()
+            .Where(u => userIds.Contains(u.Id) && u.EmailVerified && u.Email != null && u.Email != "" && u.DeactivationDateTime == null)
+            .Select(u => u.Id)
+            .ToListAsync(ct);
+        foreach (var userId in reachable)
+        {
+            if (EmailHoldout.IsHoldout(userId, settings.HoldoutPercent)
+                || (settings.AllowListUserIds.Length > 0 && !settings.AllowListUserIds.Contains(userId))
+                || !await preferences.IsAllowedAsync(userId, EmailSettingTypes.MonthlyRecap, ct)
+                || (settings.Notice.Required && !await preferences.HasSeenNoticeAsync(userId, ct)))
+            {
+                continue;
+            }
+
+            result.Add(userId);
+        }
+
+        return result;
     }
 
     public async Task<RenderedEmail?> RenderAsync(EmailOutbox row, CancellationToken ct)

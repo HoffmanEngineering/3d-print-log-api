@@ -32,6 +32,15 @@ public interface IEmailCampaign
     /// </summary>
     bool IsSecurityNotice => false;
 
+    /// <summary>
+    /// Whether the campaign is switched on. Normally <c>Email:Campaigns:&lt;key&gt;:Enabled</c>;
+    /// a campaign with another switch (the year recap's test sends) says so here.
+    /// </summary>
+    bool IsEnabledIn(EmailOptions settings, bool enabledByDefault) => settings.IsCampaignEnabled(Name, enabledByDefault);
+
+    /// <summary>Whether the holdout applies (it never does to a security notice or a test send).</summary>
+    bool UsesHoldout => !IsSecurityNotice;
+
     /// <summary>How long a queued row stays sendable: <c>ExpiresAt = SendAfter + Lifetime</c>.</summary>
     TimeSpan Lifetime { get; }
 

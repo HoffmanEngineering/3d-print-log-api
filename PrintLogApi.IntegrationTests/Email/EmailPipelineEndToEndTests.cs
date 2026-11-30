@@ -52,7 +52,7 @@ public class EmailPipelineEndToEndTests : IClassFixture<CustomWebApplicationFact
         using var scope = _factory.Services.CreateScope();
         var names = scope.ServiceProvider.GetServices<IEmailCampaign>().Select(c => c.Name).Order().ToList();
 
-        Assert.Equal(["device-paired", "monthly-recap", "onboarding", "printer-silent"], names);
+        Assert.Equal(["device-paired", "monthly-recap", "onboarding", "printer-silent", "year-recap", "year-recap-test"], names);
     }
 
     [Fact]

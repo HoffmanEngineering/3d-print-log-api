@@ -24,6 +24,7 @@ public sealed record RecapStat(string Value, string Label, string? Change = null
 /// <param name="Cost">Already formatted, or null when nothing could be priced.</param>
 /// <param name="Badges">The badge tiers earned during the month, at most <see cref="MonthlyRecapTemplates.MaxBadges"/>.</param>
 /// <param name="MoreBadgeCount">How many more were earned than <paramref name="Badges"/> shows.</param>
+/// <param name="FinalYearRecap">December's recap only: the link to the user's final Year in Prints, when they have one.</param>
 public sealed record MonthlyRecapModel(
     string? Name,
     string MonthName,
@@ -42,11 +43,19 @@ public sealed record MonthlyRecapModel(
     int MoreBadgeCount,
     string AchievementsUrl,
     RecapTip? Tip,
-    string StatsUrl);
+    string StatsUrl,
+    FinalYearRecapLink? FinalYearRecap = null);
+
+/// <summary>The year whose recap is final, and the link to it.</summary>
+public sealed record FinalYearRecapLink(int Year, string Url);
 
 public static class MonthlyRecapTemplates
 {
     public const string CtaLabel = "See your full stats";
+
+    public const string FinalYearLabel = "See your year in prints";
+
+    public static string FinalYearLine(FinalYearRecapLink final) => $"Your full {final.Year.ToString(CultureInfo.InvariantCulture)} is ready.";
 
     /// <summary>
     /// Two rows of three. A month can hold dozens of tiers (a new user, or a backfill run), and
@@ -175,6 +184,11 @@ public static class MonthlyRecapTemplates
             {
                 b.Append(MoreBadges(m.MoreBadgeCount)).Append(": ").Append(m.AchievementsUrl).Append('\n');
             }
+        }
+
+        if (m.FinalYearRecap is { } final)
+        {
+            b.Append('\n').Append(FinalYearLine(final)).Append(' ').Append(FinalYearLabel).Append(": ").Append(final.Url).Append('\n');
         }
 
         b.Append('\n').Append(CtaLabel).Append(": ").Append(m.StatsUrl).Append('\n');
