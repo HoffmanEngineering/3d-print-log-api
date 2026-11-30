@@ -40,6 +40,18 @@
     "featured": 3,
     "note": "OrcaSlicer machine profiles carry no filament diameter or heated bed; set from the manufacturer's spec page. Slots: AMS lite, 4."
   },
+  "bambu-lab-a2l": {
+    "filamentDiameterMm": 1.75,
+    "hasHeatedBed": true,
+    "defaultSlotCount": 4,
+    "note": "OrcaSlicer machine profiles carry no filament diameter or heated bed; set from the manufacturer's spec page (open frame, 80 C bed). Slots: AMS lite, 4."
+  },
+  "bambu-lab-h2c": {
+    "filamentDiameterMm": 1.75,
+    "hasHeatedBed": true,
+    "defaultSlotCount": 4,
+    "note": "OrcaSlicer machine profiles carry no filament diameter or heated bed; set from the manufacturer's spec page. Slots: AMS 2 Pro, 4 (the AMS Combo ships with one)."
+  },
   "bambu-lab-h2d": {
     "filamentDiameterMm": 1.75,
     "hasHeatedBed": true,

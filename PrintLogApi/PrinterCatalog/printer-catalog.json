@@ -1,18 +1,18 @@
 {
-  "version": "d22a13ececcf9b8a5c31ab93cd7a857842ecec6e0ec683febc57b05f1b7a3ab0",
-  "generatedAt": "2026-11-30T17:52:56.0057887+00:00",
+  "version": "2fbfe7a0677d69c6b36a9cfabf20246a0d352f03fddc6610bdbcd0dfe84f529a",
+  "generatedAt": "2026-11-30T18:04:24.5644462+00:00",
   "attribution": "Printer specifications derived from Ultimaker Cura (LGPL-3.0) and OrcaSlicer (AGPL-3.0) printer profiles.",
   "sources": [
     {
       "repo": "Ultimaker/Cura",
-      "tag": "5.13.0",
-      "commit": "1fb8a7610460e03ec62da950d1c173a249b23b59",
+      "tag": "5.14.0",
+      "commit": "16c219ec22c2ae4bb6beb3f6c464fb43c618373b",
       "license": "LGPL-3.0"
     },
     {
       "repo": "SoftFever/OrcaSlicer",
-      "tag": "v2.4.2",
-      "commit": "8500fcdccaa10b5099ac20d252af3a7c560046f1",
+      "tag": "v2.5.3",
+      "commit": "40c05129f566f3aef354ef4f9a6b3761fc678365",
       "license": "AGPL-3.0"
     }
   ],
@@ -1225,30 +1225,70 @@
       }
     },
     {
-      "id": "anycubic-kobra-3-v2",
+      "id": "anycubic-kobra-3-max-v2",
       "sourceKeys": [
-        "cura:anycubic_kobra3v2"
+        "orca:Anycubic/Anycubic Kobra 3 Max V2"
       ],
       "make": "Anycubic",
-      "model": "Kobra 3 v2",
+      "model": "Kobra 3 Max V2",
       "technology": "FFF",
-      "bedWidthMm": 250,
-      "bedDepthMm": 250,
+      "bedWidthMm": 426,
+      "bedDepthMm": 420,
+      "bedHeightMm": 501,
+      "nozzleOptionsMm": [
+        0.25,
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "kinematics": "i3",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "anycubic-kobra-3-v2",
+      "sourceKeys": [
+        "cura:anycubic_kobra3v2",
+        "orca:Anycubic/Anycubic Kobra 3 V2"
+      ],
+      "make": "Anycubic",
+      "model": "Kobra 3 V2",
+      "technology": "FFF",
+      "bedWidthMm": 255,
+      "bedDepthMm": 255,
       "bedHeightMm": 260,
+      "nozzleOptionsMm": [
+        0.2,
+        0.4,
+        0.6,
+        0.8
+      ],
       "defaultNozzleMm": 0.4,
       "filamentDiameterMm": 1.75,
       "hasHeatedBed": true,
       "hasHeatedChamber": false,
       "extruderCount": 1,
+      "kinematics": "i3",
       "sources": {
-        "bedDepthMm": "cura",
-        "bedHeightMm": "cura",
-        "bedWidthMm": "cura",
-        "defaultNozzleMm": "cura",
-        "extruderCount": "cura",
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
         "filamentDiameterMm": "cura",
         "hasHeatedBed": "cura",
-        "hasHeatedChamber": "cura"
+        "hasHeatedChamber": "cura",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -2455,6 +2495,31 @@
       }
     },
     {
+      "id": "babybelt-pro",
+      "sourceKeys": [
+        "orca:Printcepts/BabyBelt Pro"
+      ],
+      "make": "BabyBelt",
+      "model": "Pro",
+      "technology": "FFF",
+      "bedWidthMm": 95,
+      "bedDepthMm": 500,
+      "bedHeightMm": 100,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "bambu-lab-a1",
       "sourceKeys": [
         "orca:BBL/Bambu Lab A1"
@@ -2522,6 +2587,78 @@
       "defaultSlotCount": 4,
       "kinematics": "i3",
       "featured": 3,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "override",
+        "extruderCount": "orca",
+        "filamentDiameterMm": "override",
+        "hasHeatedBed": "override",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "bambu-lab-a2l",
+      "sourceKeys": [
+        "orca:BBL/Bambu Lab A2L"
+      ],
+      "make": "Bambu Lab",
+      "model": "A2L",
+      "technology": "FFF",
+      "bedWidthMm": 330,
+      "bedDepthMm": 320,
+      "bedHeightMm": 325,
+      "nozzleOptionsMm": [
+        0.2,
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "filamentDiameterMm": 1.75,
+      "hasHeatedBed": true,
+      "extruderCount": 1,
+      "defaultSlotCount": 4,
+      "kinematics": "i3",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "override",
+        "extruderCount": "orca",
+        "filamentDiameterMm": "override",
+        "hasHeatedBed": "override",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "bambu-lab-h2c",
+      "sourceKeys": [
+        "orca:BBL/Bambu Lab H2C"
+      ],
+      "make": "Bambu Lab",
+      "model": "H2C",
+      "technology": "FFF",
+      "bedWidthMm": 330,
+      "bedDepthMm": 320,
+      "bedHeightMm": 325,
+      "nozzleOptionsMm": [
+        0.2,
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "filamentDiameterMm": 1.75,
+      "hasHeatedBed": true,
+      "extruderCount": 2,
+      "defaultSlotCount": 4,
+      "kinematics": "corexy",
       "sources": {
         "bedDepthMm": "orca",
         "bedHeightMm": "orca",
@@ -3063,6 +3200,36 @@
         "filamentDiameterMm": "cura",
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura"
+      }
+    },
+    {
+      "id": "benfab-450",
+      "sourceKeys": [
+        "orca:BenFab/BenFab 450"
+      ],
+      "make": "BenFab",
+      "model": "450",
+      "technology": "FFF",
+      "bedWidthMm": 426,
+      "bedDepthMm": 426,
+      "bedHeightMm": 480,
+      "nozzleOptionsMm": [
+        0.4,
+        0.6,
+        0.8,
+        1
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "kinematics": "i3",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -4353,7 +4520,8 @@
     {
       "id": "creality-cr-10",
       "sourceKeys": [
-        "cura:creality_cr10"
+        "cura:creality_cr10",
+        "orca:Creality/Creality CR-10"
       ],
       "make": "Creality",
       "model": "CR-10",
@@ -4362,29 +4530,25 @@
       "bedDepthMm": 300,
       "bedHeightMm": 400,
       "nozzleOptionsMm": [
-        0.2,
-        0.3,
-        0.4,
-        0.5,
-        0.6,
-        0.8,
-        1
+        0.4
       ],
       "defaultNozzleMm": 0.4,
       "filamentDiameterMm": 1.75,
       "hasHeatedBed": true,
       "hasHeatedChamber": false,
       "extruderCount": 1,
+      "kinematics": "i3",
       "sources": {
-        "bedDepthMm": "cura",
-        "bedHeightMm": "cura",
-        "bedWidthMm": "cura",
-        "defaultNozzleMm": "cura",
-        "extruderCount": "cura",
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
         "filamentDiameterMm": "cura",
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
-        "nozzleOptionsMm": "cura"
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -4491,7 +4655,8 @@
     {
       "id": "creality-cr-10-smart",
       "sourceKeys": [
-        "cura:creality_cr10smart"
+        "cura:creality_cr10smart",
+        "orca:Creality/Creality CR-10 Smart"
       ],
       "make": "Creality",
       "model": "CR-10 Smart",
@@ -4500,29 +4665,52 @@
       "bedDepthMm": 300,
       "bedHeightMm": 400,
       "nozzleOptionsMm": [
-        0.2,
-        0.3,
-        0.4,
-        0.5,
-        0.6,
-        0.8,
-        1
+        0.4
       ],
       "defaultNozzleMm": 0.4,
       "filamentDiameterMm": 1.75,
       "hasHeatedBed": true,
       "hasHeatedChamber": false,
       "extruderCount": 1,
+      "kinematics": "i3",
       "sources": {
-        "bedDepthMm": "cura",
-        "bedHeightMm": "cura",
-        "bedWidthMm": "cura",
-        "defaultNozzleMm": "cura",
-        "extruderCount": "cura",
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
         "filamentDiameterMm": "cura",
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
-        "nozzleOptionsMm": "cura"
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "creality-cr-10-smart-pro",
+      "sourceKeys": [
+        "orca:Creality/Creality CR-10 Smart Pro"
+      ],
+      "make": "Creality",
+      "model": "CR-10 Smart Pro",
+      "technology": "FFF",
+      "bedWidthMm": 300,
+      "bedDepthMm": 300,
+      "bedHeightMm": 400,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "kinematics": "i3",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -4686,6 +4874,33 @@
       }
     },
     {
+      "id": "creality-cr-10s-pro-v2",
+      "sourceKeys": [
+        "orca:Creality/Creality CR-10S Pro V2"
+      ],
+      "make": "Creality",
+      "model": "CR-10S Pro V2",
+      "technology": "FFF",
+      "bedWidthMm": 300,
+      "bedDepthMm": 300,
+      "bedHeightMm": 400,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "kinematics": "i3",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "creality-cr-10s4",
       "sourceKeys": [
         "cura:creality_cr10s4"
@@ -4799,7 +5014,8 @@
     {
       "id": "creality-cr-20-pro",
       "sourceKeys": [
-        "cura:creality_cr20pro"
+        "cura:creality_cr20pro",
+        "orca:Creality/Creality CR-20 Pro"
       ],
       "make": "Creality",
       "model": "CR-20 Pro",
@@ -4808,29 +5024,25 @@
       "bedDepthMm": 220,
       "bedHeightMm": 250,
       "nozzleOptionsMm": [
-        0.2,
-        0.3,
-        0.4,
-        0.5,
-        0.6,
-        0.8,
-        1
+        0.4
       ],
       "defaultNozzleMm": 0.4,
       "filamentDiameterMm": 1.75,
       "hasHeatedBed": true,
       "hasHeatedChamber": false,
       "extruderCount": 1,
+      "kinematics": "i3",
       "sources": {
-        "bedDepthMm": "cura",
-        "bedHeightMm": "cura",
-        "bedWidthMm": "cura",
-        "defaultNozzleMm": "cura",
-        "extruderCount": "cura",
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
         "filamentDiameterMm": "cura",
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
-        "nozzleOptionsMm": "cura"
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -4935,6 +5147,33 @@
       }
     },
     {
+      "id": "creality-cr-m4-se",
+      "sourceKeys": [
+        "orca:Creality/Creality CR-M4 SE"
+      ],
+      "make": "Creality",
+      "model": "CR-M4 SE",
+      "technology": "FFF",
+      "bedWidthMm": 420,
+      "bedDepthMm": 420,
+      "bedHeightMm": 420,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "kinematics": "i3",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "creality-cr-x",
       "sourceKeys": [
         "cura:creality_cr-x"
@@ -4998,6 +5237,33 @@
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
         "nozzleOptionsMm": "cura"
+      }
+    },
+    {
+      "id": "creality-ender-2-pro",
+      "sourceKeys": [
+        "orca:Creality/Creality Ender-2 Pro"
+      ],
+      "make": "Creality",
+      "model": "Ender-2 Pro",
+      "technology": "FFF",
+      "bedWidthMm": 165,
+      "bedDepthMm": 165,
+      "bedHeightMm": 180,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "kinematics": "i3",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -5070,7 +5336,8 @@
     {
       "id": "creality-ender-3-max",
       "sourceKeys": [
-        "cura:creality_ender3max"
+        "cura:creality_ender3max",
+        "orca:Creality/Creality Ender-3 Max"
       ],
       "make": "Creality",
       "model": "Ender-3 Max",
@@ -5079,29 +5346,79 @@
       "bedDepthMm": 300,
       "bedHeightMm": 340,
       "nozzleOptionsMm": [
-        0.2,
-        0.3,
-        0.4,
-        0.5,
-        0.6,
-        0.8,
-        1
+        0.4
       ],
       "defaultNozzleMm": 0.4,
       "filamentDiameterMm": 1.75,
       "hasHeatedBed": true,
       "hasHeatedChamber": false,
       "extruderCount": 1,
+      "kinematics": "i3",
       "sources": {
-        "bedDepthMm": "cura",
-        "bedHeightMm": "cura",
-        "bedWidthMm": "cura",
-        "defaultNozzleMm": "cura",
-        "extruderCount": "cura",
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
         "filamentDiameterMm": "cura",
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
-        "nozzleOptionsMm": "cura"
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "creality-ender-3-max-neo",
+      "sourceKeys": [
+        "orca:Creality/Creality Ender-3 Max Neo"
+      ],
+      "make": "Creality",
+      "model": "Ender-3 Max Neo",
+      "technology": "FFF",
+      "bedWidthMm": 300,
+      "bedDepthMm": 300,
+      "bedHeightMm": 320,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "kinematics": "i3",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "creality-ender-3-neo",
+      "sourceKeys": [
+        "orca:Creality/Creality Ender-3 Neo"
+      ],
+      "make": "Creality",
+      "model": "Ender-3 Neo",
+      "technology": "FFF",
+      "bedWidthMm": 220,
+      "bedDepthMm": 220,
+      "bedHeightMm": 250,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "kinematics": "i3",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -5247,6 +5564,33 @@
       }
     },
     {
+      "id": "creality-ender-3-s1-sonic",
+      "sourceKeys": [
+        "orca:Creality/Creality Ender-3 S1 Sonic"
+      ],
+      "make": "Creality",
+      "model": "Ender-3 S1 Sonic",
+      "technology": "FFF",
+      "bedWidthMm": 230,
+      "bedDepthMm": 230,
+      "bedHeightMm": 270,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "kinematics": "i3",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "creality-ender-3-v2",
       "sourceKeys": [
         "orca:Creality/Creality Ender-3 V2"
@@ -5322,7 +5666,8 @@
       "bedHeightMm": 250,
       "nozzleOptionsMm": [
         0.4,
-        0.6
+        0.6,
+        0.8
       ],
       "defaultNozzleMm": 0.4,
       "filamentDiameterMm": 1.75,
@@ -5392,7 +5737,8 @@
       "bedHeightMm": 330,
       "nozzleOptionsMm": [
         0.4,
-        0.6
+        0.6,
+        0.8
       ],
       "defaultNozzleMm": 0.4,
       "extruderCount": 1,
@@ -5665,6 +6011,31 @@
         "filamentDiameterMm": "cura",
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "creality-ender-5-s1-sonic",
+      "sourceKeys": [
+        "orca:Creality/Creality Ender-5 S1 Sonic"
+      ],
+      "make": "Creality",
+      "model": "Ender-5 S1 Sonic",
+      "technology": "FFF",
+      "bedWidthMm": 220,
+      "bedDepthMm": 220,
+      "bedHeightMm": 280,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
         "nozzleOptionsMm": "orca"
       }
     },
@@ -6155,6 +6526,81 @@
       }
     },
     {
+      "id": "creality-sermoon-d3",
+      "sourceKeys": [
+        "orca:Creality/Creality Sermoon D3"
+      ],
+      "make": "Creality",
+      "model": "Sermoon D3",
+      "technology": "FFF",
+      "bedWidthMm": 300,
+      "bedDepthMm": 250,
+      "bedHeightMm": 300,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "creality-sermoon-d3-pro",
+      "sourceKeys": [
+        "orca:Creality/Creality Sermoon D3 Pro"
+      ],
+      "make": "Creality",
+      "model": "Sermoon D3 Pro",
+      "technology": "FFF",
+      "bedWidthMm": 290,
+      "bedDepthMm": 220,
+      "bedHeightMm": 300,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "creality-sermoon-m300",
+      "sourceKeys": [
+        "orca:Creality/Creality Sermoon M300"
+      ],
+      "make": "Creality",
+      "model": "Sermoon M300",
+      "technology": "FFF",
+      "bedWidthMm": 300,
+      "bedDepthMm": 300,
+      "bedHeightMm": 200,
+      "nozzleOptionsMm": [
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "creality-sermoon-v1",
       "sourceKeys": [
         "orca:Creality/Creality Sermoon V1"
@@ -6208,6 +6654,31 @@
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
         "nozzleOptionsMm": "cura"
+      }
+    },
+    {
+      "id": "creality-sermoon-v1-pro",
+      "sourceKeys": [
+        "orca:Creality/Creality Sermoon V1 Pro"
+      ],
+      "make": "Creality",
+      "model": "Sermoon V1 Pro",
+      "technology": "FFF",
+      "bedWidthMm": 175,
+      "bedDepthMm": 175,
+      "bedHeightMm": 165,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -9123,6 +9594,97 @@
       }
     },
     {
+      "id": "felix-food-double",
+      "sourceKeys": [
+        "orca:FELIX Printers/FELIX Food Double"
+      ],
+      "make": "FELIX",
+      "model": "Food Double",
+      "technology": "FFF",
+      "bedWidthMm": 250,
+      "bedDepthMm": 195,
+      "bedHeightMm": 150,
+      "nozzleOptionsMm": [
+        0.5,
+        1,
+        2,
+        3,
+        4
+      ],
+      "defaultNozzleMm": 0.5,
+      "extruderCount": 2,
+      "defaultSlotCount": 2,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "felix-food-single",
+      "sourceKeys": [
+        "orca:FELIX Printers/FELIX Food Single"
+      ],
+      "make": "FELIX",
+      "model": "Food Single",
+      "technology": "FFF",
+      "bedWidthMm": 250,
+      "bedDepthMm": 195,
+      "bedHeightMm": 150,
+      "nozzleOptionsMm": [
+        0.5,
+        1,
+        2,
+        3,
+        4
+      ],
+      "defaultNozzleMm": 0.5,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "felix-food-switch",
+      "sourceKeys": [
+        "orca:FELIX Printers/FELIX Food Switch"
+      ],
+      "make": "FELIX",
+      "model": "Food Switch",
+      "technology": "FFF",
+      "bedWidthMm": 250,
+      "bedDepthMm": 195,
+      "bedHeightMm": 150,
+      "nozzleOptionsMm": [
+        0.5,
+        1,
+        2,
+        3,
+        4
+      ],
+      "defaultNozzleMm": 0.5,
+      "extruderCount": 2,
+      "defaultSlotCount": 2,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "felix-pro-2-dual",
       "sourceKeys": [
         "cura:felixpro2dual"
@@ -9156,6 +9718,126 @@
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
         "nozzleOptionsMm": "cura"
+      }
+    },
+    {
+      "id": "felix-pro-3",
+      "sourceKeys": [
+        "orca:FELIX Printers/FELIX Pro 3"
+      ],
+      "make": "FELIX",
+      "model": "Pro 3",
+      "technology": "FFF",
+      "bedWidthMm": 235,
+      "bedDepthMm": 244,
+      "bedHeightMm": 235,
+      "nozzleOptionsMm": [
+        0.25,
+        0.35,
+        0.5,
+        0.7
+      ],
+      "defaultNozzleMm": 0.25,
+      "extruderCount": 2,
+      "defaultSlotCount": 2,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "felix-pro-l-3-0",
+      "sourceKeys": [
+        "orca:FELIX Printers/FELIX Pro L 3.0"
+      ],
+      "make": "FELIX",
+      "model": "Pro L 3.0",
+      "technology": "FFF",
+      "bedWidthMm": 300,
+      "bedDepthMm": 400,
+      "bedHeightMm": 400,
+      "nozzleOptionsMm": [
+        0.25,
+        0.35,
+        0.5,
+        0.7
+      ],
+      "defaultNozzleMm": 0.25,
+      "extruderCount": 2,
+      "defaultSlotCount": 2,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "felix-pro-xl-3-0",
+      "sourceKeys": [
+        "orca:FELIX Printers/FELIX Pro XL 3.0"
+      ],
+      "make": "FELIX",
+      "model": "Pro XL 3.0",
+      "technology": "FFF",
+      "bedWidthMm": 600,
+      "bedDepthMm": 400,
+      "bedHeightMm": 600,
+      "nozzleOptionsMm": [
+        0.25,
+        0.35,
+        0.5,
+        0.7
+      ],
+      "defaultNozzleMm": 0.25,
+      "extruderCount": 2,
+      "defaultSlotCount": 2,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "felix-tec-4",
+      "sourceKeys": [
+        "orca:FELIX Printers/FELIX Tec 4"
+      ],
+      "make": "FELIX",
+      "model": "Tec 4",
+      "technology": "FFF",
+      "bedWidthMm": 205,
+      "bedDepthMm": 255,
+      "bedHeightMm": 255,
+      "nozzleOptionsMm": [
+        0.25,
+        0.35,
+        0.5,
+        0.7
+      ],
+      "defaultNozzleMm": 0.25,
+      "extruderCount": 2,
+      "defaultSlotCount": 2,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -9475,6 +10157,34 @@
       }
     },
     {
+      "id": "flashforge-adventurer-a5",
+      "sourceKeys": [
+        "orca:Flashforge/Flashforge Adventurer A5"
+      ],
+      "make": "Flashforge",
+      "model": "Adventurer A5",
+      "technology": "FFF",
+      "bedWidthMm": 220,
+      "bedDepthMm": 220,
+      "bedHeightMm": 220,
+      "nozzleOptionsMm": [
+        0.25,
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "flashforge-artemis",
       "sourceKeys": [
         "orca:Flashforge/Flashforge Artemis"
@@ -9511,6 +10221,7 @@
       "bedDepthMm": 256,
       "bedHeightMm": 256,
       "nozzleOptionsMm": [
+        0.25,
         0.4,
         0.6,
         0.8
@@ -9542,6 +10253,7 @@
       "bedDepthMm": 256,
       "bedHeightMm": 256,
       "nozzleOptionsMm": [
+        0.25,
         0.4,
         0.6,
         0.8
@@ -11471,6 +12183,34 @@
       }
     },
     {
+      "id": "generic-belt-printer",
+      "sourceKeys": [
+        "orca:Custom/Generic Belt Printer"
+      ],
+      "make": "Generic",
+      "model": "Belt Printer",
+      "technology": "FFF",
+      "bedWidthMm": 350,
+      "bedDepthMm": 350,
+      "bedHeightMm": 300,
+      "nozzleOptionsMm": [
+        0.2,
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "german-reprap-neo",
       "sourceKeys": [
         "cura:grr_neo"
@@ -11661,6 +12401,31 @@
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
         "nozzleOptionsMm": "cura"
+      }
+    },
+    {
+      "id": "goofoo-gp1",
+      "sourceKeys": [
+        "orca:Goofoo/Goofoo GP1"
+      ],
+      "make": "Goofoo",
+      "model": "GP1",
+      "technology": "FFF",
+      "bedWidthMm": 250,
+      "bedDepthMm": 250,
+      "bedHeightMm": 250,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -11943,6 +12708,85 @@
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
         "nozzleOptionsMm": "cura"
+      }
+    },
+    {
+      "id": "goofoo-turbom",
+      "sourceKeys": [
+        "orca:Goofoo/Goofoo TurboM"
+      ],
+      "make": "Goofoo",
+      "model": "TurboM",
+      "technology": "FFF",
+      "bedWidthMm": 230,
+      "bedDepthMm": 200,
+      "bedHeightMm": 200,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "goofoo-velo-plus",
+      "sourceKeys": [
+        "orca:Goofoo/Goofoo Velo+"
+      ],
+      "make": "Goofoo",
+      "model": "Velo+",
+      "technology": "FFF",
+      "bedWidthMm": 600,
+      "bedDepthMm": 500,
+      "bedHeightMm": 600,
+      "nozzleOptionsMm": [
+        0.2,
+        0.4,
+        0.6
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "goofoo-velo-plus-tool",
+      "sourceKeys": [
+        "orca:Goofoo/Goofoo Velo+ Tool"
+      ],
+      "make": "Goofoo",
+      "model": "Velo+ Tool",
+      "technology": "FFF",
+      "bedWidthMm": 300,
+      "bedDepthMm": 300,
+      "bedHeightMm": 600,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 2,
+      "defaultSlotCount": 2,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -12587,6 +13431,31 @@
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
         "nozzleOptionsMm": "cura"
+      }
+    },
+    {
+      "id": "ideaformer-ir3-v2",
+      "sourceKeys": [
+        "orca:IdeaFormer/IdeaFormer IR3 V2"
+      ],
+      "make": "IdeaFormer IR3",
+      "model": "V2",
+      "technology": "FFF",
+      "bedWidthMm": 250,
+      "bedDepthMm": 2000,
+      "bedHeightMm": 250,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -13376,6 +14245,70 @@
         "filamentDiameterMm": "cura",
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura"
+      }
+    },
+    {
+      "id": "kinarb-1hb",
+      "sourceKeys": [
+        "orca:Pragostroj/KINARB 1HB"
+      ],
+      "make": "KINARB",
+      "model": "1HB",
+      "technology": "FFF",
+      "bedWidthMm": 600,
+      "bedDepthMm": 460,
+      "bedHeightMm": 500,
+      "nozzleOptionsMm": [
+        0.4,
+        0.5,
+        0.6,
+        0.8,
+        1,
+        1.2,
+        1.6
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "kinarb-2hb",
+      "sourceKeys": [
+        "orca:Pragostroj/KINARB 2HB"
+      ],
+      "make": "KINARB",
+      "model": "2HB",
+      "technology": "FFF",
+      "bedWidthMm": 540,
+      "bedDepthMm": 450,
+      "bedHeightMm": 500,
+      "nozzleOptionsMm": [
+        0.4,
+        0.5,
+        0.6,
+        0.8,
+        1,
+        1.2,
+        1.6
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 2,
+      "defaultSlotCount": 2,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -14691,6 +15624,31 @@
       }
     },
     {
+      "id": "lulzbot-mini-1",
+      "sourceKeys": [
+        "orca:Lulzbot/Lulzbot Mini 1"
+      ],
+      "make": "Lulzbot",
+      "model": "Mini 1",
+      "technology": "FFF",
+      "bedWidthMm": 154,
+      "bedDepthMm": 154,
+      "bedHeightMm": 158,
+      "nozzleOptionsMm": [
+        0.5
+      ],
+      "defaultNozzleMm": 0.5,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "lulzbot-mini-2-se-0-5-mm",
       "sourceKeys": [
         "cura:lulzbot_mini_2_se"
@@ -14880,15 +15838,41 @@
       }
     },
     {
-      "id": "m3d-enabler-d8500-mm-model",
+      "id": "m3d-enabler-d7500",
       "sourceKeys": [
-        "orca:M3D/M3D Enabler D8500 MM Model"
+        "orca:M3D/M3D Enabler D7500"
       ],
-      "make": "M3D",
-      "model": "Enabler D8500 MM Model",
+      "make": "M3D Enabler",
+      "model": "D7500",
+      "technology": "FFF",
+      "bedWidthMm": 150,
+      "bedDepthMm": 150,
+      "bedHeightMm": 150,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "m3d-enabler-d8500",
+      "sourceKeys": [
+        "orca:M3D/M3D Enabler D8500"
+      ],
+      "make": "M3D Enabler",
+      "model": "D8500",
       "technology": "FFF",
       "bedWidthMm": 210,
       "bedDepthMm": 150,
+      "bedHeightMm": 150,
       "nozzleOptionsMm": [
         0.4
       ],
@@ -14897,6 +15881,7 @@
       "defaultSlotCount": 2,
       "sources": {
         "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
         "bedWidthMm": "orca",
         "defaultNozzleMm": "orca",
         "defaultSlotCount": "orca",
@@ -15549,6 +16534,151 @@
         0.4,
         0.6,
         0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "meltingplot-chx-350",
+      "sourceKeys": [
+        "orca:Meltingplot/Meltingplot CHX 350"
+      ],
+      "make": "Meltingplot",
+      "model": "CHX 350",
+      "technology": "FFF",
+      "bedWidthMm": 880,
+      "bedDepthMm": 422,
+      "bedHeightMm": 943,
+      "nozzleOptionsMm": [
+        0.4,
+        0.6,
+        0.8,
+        1,
+        1.2
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "meltingplot-mbl-133",
+      "sourceKeys": [
+        "orca:Meltingplot/Meltingplot MBL 133"
+      ],
+      "make": "Meltingplot",
+      "model": "MBL 133",
+      "technology": "FFF",
+      "bedWidthMm": 835,
+      "bedDepthMm": 405,
+      "bedHeightMm": 394,
+      "nozzleOptionsMm": [
+        0.4,
+        0.6,
+        0.8,
+        1,
+        1.2
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "meltingplot-mbl-136",
+      "sourceKeys": [
+        "orca:Meltingplot/Meltingplot MBL 136"
+      ],
+      "make": "Meltingplot",
+      "model": "MBL 136",
+      "technology": "FFF",
+      "bedWidthMm": 850,
+      "bedDepthMm": 405,
+      "bedHeightMm": 396,
+      "nozzleOptionsMm": [
+        0.4,
+        0.6,
+        0.8,
+        1,
+        1.2
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "meltingplot-mbl-308",
+      "sourceKeys": [
+        "orca:Meltingplot/Meltingplot MBL 308"
+      ],
+      "make": "Meltingplot",
+      "model": "MBL 308",
+      "technology": "FFF",
+      "bedWidthMm": 850,
+      "bedDepthMm": 405,
+      "bedHeightMm": 896,
+      "nozzleOptionsMm": [
+        0.4,
+        0.6,
+        0.8,
+        1,
+        1.2
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "meltingplot-mbl-480",
+      "sourceKeys": [
+        "orca:Meltingplot/Meltingplot MBL 480"
+      ],
+      "make": "Meltingplot",
+      "model": "MBL 480",
+      "technology": "FFF",
+      "bedWidthMm": 850,
+      "bedDepthMm": 405,
+      "bedHeightMm": 1396,
+      "nozzleOptionsMm": [
+        0.4,
+        0.6,
+        0.8,
+        1,
+        1.2
       ],
       "defaultNozzleMm": 0.4,
       "extruderCount": 1,
@@ -17128,6 +18258,64 @@
       }
     },
     {
+      "id": "prusa-core-one-indx-4t",
+      "sourceKeys": [
+        "orca:Prusa/Prusa CORE One INDX 4T"
+      ],
+      "make": "Prusa",
+      "model": "CORE One INDX 4T",
+      "technology": "FFF",
+      "bedWidthMm": 248,
+      "bedDepthMm": 205,
+      "bedHeightMm": 270,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 4,
+      "defaultSlotCount": 4,
+      "kinematics": "corexy",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "prusa-core-one-indx-8t",
+      "sourceKeys": [
+        "orca:Prusa/Prusa CORE One INDX 8T"
+      ],
+      "make": "Prusa",
+      "model": "CORE One INDX 8T",
+      "technology": "FFF",
+      "bedWidthMm": 248,
+      "bedDepthMm": 205,
+      "bedHeightMm": 270,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 8,
+      "defaultSlotCount": 8,
+      "kinematics": "corexy",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "prusa-core-one-l",
       "sourceKeys": [
         "orca:Prusa/Prusa CORE One L"
@@ -17189,6 +18377,9 @@
     },
     {
       "id": "prusa-core-one-mmu3",
+      "sourceKeys": [
+        "orca:Prusa/Prusa CORE One MMU3"
+      ],
       "make": "Prusa",
       "model": "CORE One MMU3",
       "aliases": [
@@ -17486,6 +18677,57 @@
       }
     },
     {
+      "id": "prusa-mk4-mmu3",
+      "sourceKeys": [
+        "orca:Prusa/Prusa MK4 MMU3"
+      ],
+      "make": "Prusa",
+      "model": "MK4 MMU3",
+      "technology": "FFF",
+      "bedWidthMm": 250,
+      "bedDepthMm": 210,
+      "bedHeightMm": 220,
+      "nozzleOptionsMm": [
+        0.4,
+        0.6
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "prusa-mk4-mmu3-hf",
+      "sourceKeys": [
+        "orca:Prusa/Prusa MK4 MMU3 HF"
+      ],
+      "make": "Prusa",
+      "model": "MK4 MMU3 HF",
+      "technology": "FFF",
+      "bedWidthMm": 250,
+      "bedDepthMm": 210,
+      "bedHeightMm": 220,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "prusa-mk4s",
       "sourceKeys": [
         "orca:Prusa/Prusa MK4S"
@@ -17554,6 +18796,9 @@
     },
     {
       "id": "prusa-mk4s-mmu3",
+      "sourceKeys": [
+        "orca:Prusa/Prusa MK4S MMU3"
+      ],
       "make": "Prusa",
       "model": "MK4S MMU3",
       "aliases": [
@@ -17590,6 +18835,31 @@
         "kinematics": "override",
         "nozzleOptionsMm": "override",
         "technology": "override"
+      }
+    },
+    {
+      "id": "prusa-mk4s-mmu3-hf",
+      "sourceKeys": [
+        "orca:Prusa/Prusa MK4S MMU3 HF"
+      ],
+      "make": "Prusa",
+      "model": "MK4S MMU3 HF",
+      "technology": "FFF",
+      "bedWidthMm": 250,
+      "bedDepthMm": 210,
+      "bedHeightMm": 220,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -17983,6 +19253,36 @@
       }
     },
     {
+      "id": "qidi-x-plus-5",
+      "sourceKeys": [
+        "orca:Qidi/Qidi X-Plus 5"
+      ],
+      "make": "QIDI",
+      "model": "X-Plus 5",
+      "technology": "FFF",
+      "bedWidthMm": 320,
+      "bedDepthMm": 320,
+      "bedHeightMm": 300,
+      "nozzleOptionsMm": [
+        0.2,
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "kinematics": "corexy",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "qidi-x-smart-3",
       "sourceKeys": [
         "orca:Qidi/Qidi X-Smart 3"
@@ -18007,6 +19307,36 @@
         "bedWidthMm": "orca",
         "defaultNozzleMm": "orca",
         "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "qidi-x-smart-5",
+      "sourceKeys": [
+        "orca:Qidi/Qidi X-Smart 5"
+      ],
+      "make": "QIDI",
+      "model": "X-Smart 5",
+      "technology": "FFF",
+      "bedWidthMm": 180,
+      "bedDepthMm": 180,
+      "bedHeightMm": 180,
+      "nozzleOptionsMm": [
+        0.2,
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "kinematics": "corexy",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
         "nozzleOptionsMm": "orca"
       }
     },
@@ -18130,7 +19460,7 @@
       "make": "Raise3D",
       "model": "Pro3",
       "technology": "FFF",
-      "bedWidthMm": 340,
+      "bedWidthMm": 255,
       "bedDepthMm": 300,
       "bedHeightMm": 300,
       "nozzleOptionsMm": [
@@ -18157,7 +19487,7 @@
       "make": "Raise3D",
       "model": "Pro3 Plus",
       "technology": "FFF",
-      "bedWidthMm": 340,
+      "bedWidthMm": 255,
       "bedDepthMm": 300,
       "bedHeightMm": 605,
       "nozzleOptionsMm": [
@@ -19412,6 +20742,37 @@
       "bedWidthMm": 232,
       "bedDepthMm": 232,
       "bedHeightMm": 245,
+      "nozzleOptionsMm": [
+        0.2,
+        0.3,
+        0.4,
+        0.5,
+        0.6
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "kinematics": "corexy",
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "kinematics": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "rh3d-virtu-e3",
+      "sourceKeys": [
+        "orca:RH3D/VIRTU E3"
+      ],
+      "make": "RH3D",
+      "model": "VIRTU E3",
+      "technology": "FFF",
+      "bedWidthMm": 230,
+      "bedDepthMm": 232,
+      "bedHeightMm": 232,
       "nozzleOptionsMm": [
         0.2,
         0.3,
@@ -20932,6 +22293,7 @@
       "hasHeatedBed": true,
       "extruderCount": 4,
       "defaultSlotCount": 4,
+      "kinematics": "corexy",
       "featured": 21,
       "sources": {
         "bedDepthMm": "orca",
@@ -20942,6 +22304,7 @@
         "extruderCount": "orca",
         "filamentDiameterMm": "override",
         "hasHeatedBed": "override",
+        "kinematics": "orca",
         "nozzleOptionsMm": "orca"
       }
     },
@@ -21583,9 +22946,11 @@
       "bedDepthMm": 500,
       "bedHeightMm": 500,
       "nozzleOptionsMm": [
+        0.2,
         0.4,
         0.6,
-        0.8
+        0.8,
+        1
       ],
       "defaultNozzleMm": 0.4,
       "extruderCount": 1,
@@ -21612,7 +22977,11 @@
       "bedDepthMm": 152.4,
       "bedHeightMm": 152.4,
       "nozzleOptionsMm": [
-        0.4
+        0.2,
+        0.4,
+        0.6,
+        0.8,
+        1
       ],
       "defaultNozzleMm": 0.4,
       "extruderCount": 1,
@@ -23326,11 +24695,13 @@
       "make": "UltiMaker",
       "model": "2",
       "technology": "FFF",
-      "bedWidthMm": 224,
-      "bedDepthMm": 225,
-      "bedHeightMm": 212,
+      "bedWidthMm": 223,
+      "bedDepthMm": 223,
+      "bedHeightMm": 205,
       "nozzleOptionsMm": [
-        0.4
+        0.4,
+        0.6,
+        0.8
       ],
       "defaultNozzleMm": 0.4,
       "filamentDiameterMm": 2.85,
@@ -23413,16 +24784,16 @@
     {
       "id": "ultimaker-2-extended-plus",
       "sourceKeys": [
-        "cura:ultimaker2_extended_plus"
+        "cura:ultimaker2_extended_plus",
+        "orca:UltiMaker/UltiMaker 2 extended+"
       ],
       "make": "UltiMaker",
-      "model": "2 Extended+",
+      "model": "2 extended+",
       "technology": "FFF",
       "bedWidthMm": 223,
       "bedDepthMm": 223,
       "bedHeightMm": 305,
       "nozzleOptionsMm": [
-        0.25,
         0.4,
         0.6,
         0.8
@@ -23433,15 +24804,15 @@
       "hasHeatedChamber": false,
       "extruderCount": 1,
       "sources": {
-        "bedDepthMm": "cura",
-        "bedHeightMm": "cura",
-        "bedWidthMm": "cura",
-        "defaultNozzleMm": "cura",
-        "extruderCount": "cura",
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
         "filamentDiameterMm": "cura",
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
-        "nozzleOptionsMm": "cura"
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -23508,7 +24879,8 @@
     {
       "id": "ultimaker-2-plus",
       "sourceKeys": [
-        "cura:ultimaker2_plus"
+        "cura:ultimaker2_plus",
+        "orca:UltiMaker/UltiMaker 2+"
       ],
       "make": "UltiMaker",
       "model": "2+",
@@ -23517,7 +24889,6 @@
       "bedDepthMm": 223,
       "bedHeightMm": 205,
       "nozzleOptionsMm": [
-        0.25,
         0.4,
         0.6,
         0.8
@@ -23528,15 +24899,15 @@
       "hasHeatedChamber": false,
       "extruderCount": 1,
       "sources": {
-        "bedDepthMm": "cura",
-        "bedHeightMm": "cura",
-        "bedWidthMm": "cura",
-        "defaultNozzleMm": "cura",
-        "extruderCount": "cura",
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
         "filamentDiameterMm": "cura",
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
-        "nozzleOptionsMm": "cura"
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -24060,7 +25431,8 @@
     {
       "id": "ultimaker-s5",
       "sourceKeys": [
-        "cura:ultimaker_s5"
+        "cura:ultimaker_s5",
+        "orca:UltiMaker/UltiMaker S5"
       ],
       "make": "UltiMaker",
       "model": "S5",
@@ -24069,10 +25441,7 @@
       "bedDepthMm": 240,
       "bedHeightMm": 300,
       "nozzleOptionsMm": [
-        0.25,
-        0.4,
-        0.6,
-        0.8
+        0.4
       ],
       "defaultNozzleMm": 0.4,
       "filamentDiameterMm": 2.85,
@@ -24081,16 +25450,16 @@
       "extruderCount": 2,
       "defaultSlotCount": 2,
       "sources": {
-        "bedDepthMm": "cura",
-        "bedHeightMm": "cura",
-        "bedWidthMm": "cura",
-        "defaultNozzleMm": "cura",
-        "defaultSlotCount": "cura",
-        "extruderCount": "cura",
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
         "filamentDiameterMm": "cura",
         "hasHeatedBed": "cura",
         "hasHeatedChamber": "cura",
-        "nozzleOptionsMm": "cura"
+        "nozzleOptionsMm": "orca"
       }
     },
     {
@@ -24561,6 +25930,120 @@
       "bedHeightMm": 330,
       "nozzleOptionsMm": [
         0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "vivedino-xplorer-dual-gantry",
+      "sourceKeys": [
+        "orca:Vivedino/Xplorer Dual Gantry"
+      ],
+      "make": "Vivedino",
+      "model": "Xplorer Dual Gantry",
+      "technology": "FFF",
+      "bedWidthMm": 400,
+      "bedDepthMm": 342.5,
+      "bedHeightMm": 401,
+      "nozzleOptionsMm": [
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 2,
+      "defaultSlotCount": 2,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "vivedino-xplorer-idex",
+      "sourceKeys": [
+        "orca:Vivedino/Xplorer IDEX"
+      ],
+      "make": "Vivedino",
+      "model": "Xplorer IDEX",
+      "technology": "FFF",
+      "bedWidthMm": 400,
+      "bedDepthMm": 400,
+      "bedHeightMm": 401,
+      "nozzleOptionsMm": [
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 2,
+      "defaultSlotCount": 2,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "vivedino-xplorer-iqex",
+      "sourceKeys": [
+        "orca:Vivedino/Xplorer IQEX"
+      ],
+      "make": "Vivedino",
+      "model": "Xplorer IQEX",
+      "technology": "FFF",
+      "bedWidthMm": 400,
+      "bedDepthMm": 342.5,
+      "bedHeightMm": 401,
+      "nozzleOptionsMm": [
+        0.4,
+        0.6,
+        0.8
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 4,
+      "defaultSlotCount": 4,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "defaultSlotCount": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "vivedino-xplorer-single",
+      "sourceKeys": [
+        "orca:Vivedino/Xplorer Single"
+      ],
+      "make": "Vivedino",
+      "model": "Xplorer Single",
+      "technology": "FFF",
+      "bedWidthMm": 400,
+      "bedDepthMm": 400,
+      "bedHeightMm": 401,
+      "nozzleOptionsMm": [
+        0.4,
+        0.6,
+        0.8
       ],
       "defaultNozzleMm": 0.4,
       "extruderCount": 1,
@@ -26477,6 +27960,306 @@
       }
     },
     {
+      "id": "wanhao-d9-300-mk1",
+      "sourceKeys": [
+        "orca:Wanhao/Wanhao D9-300 MK1"
+      ],
+      "make": "Wanhao",
+      "model": "D9-300 MK1",
+      "technology": "FFF",
+      "bedWidthMm": 300,
+      "bedDepthMm": 300,
+      "bedHeightMm": 400,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "wanhao-d9-300-mk1-bltouch-kit",
+      "sourceKeys": [
+        "orca:Wanhao/Wanhao D9-300 MK1 BLTouch kit"
+      ],
+      "make": "Wanhao",
+      "model": "D9-300 MK1 BLTouch kit",
+      "technology": "FFF",
+      "bedWidthMm": 300,
+      "bedDepthMm": 300,
+      "bedHeightMm": 400,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "wanhao-d9-300-mk2",
+      "sourceKeys": [
+        "orca:Wanhao/Wanhao D9-300 MK2"
+      ],
+      "make": "Wanhao",
+      "model": "D9-300 MK2",
+      "technology": "FFF",
+      "bedWidthMm": 300,
+      "bedDepthMm": 300,
+      "bedHeightMm": 400,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "wanhao-d9-300-mk3",
+      "sourceKeys": [
+        "orca:Wanhao/Wanhao D9-300 MK3"
+      ],
+      "make": "Wanhao",
+      "model": "D9-300 MK3",
+      "technology": "FFF",
+      "bedWidthMm": 300,
+      "bedDepthMm": 300,
+      "bedHeightMm": 400,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "wanhao-d9-400-mk1",
+      "sourceKeys": [
+        "orca:Wanhao/Wanhao D9-400 MK1"
+      ],
+      "make": "Wanhao",
+      "model": "D9-400 MK1",
+      "technology": "FFF",
+      "bedWidthMm": 400,
+      "bedDepthMm": 400,
+      "bedHeightMm": 400,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "wanhao-d9-400-mk1-bltouch-kit",
+      "sourceKeys": [
+        "orca:Wanhao/Wanhao D9-400 MK1 BLTouch kit"
+      ],
+      "make": "Wanhao",
+      "model": "D9-400 MK1 BLTouch kit",
+      "technology": "FFF",
+      "bedWidthMm": 400,
+      "bedDepthMm": 400,
+      "bedHeightMm": 400,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "wanhao-d9-400-mk2",
+      "sourceKeys": [
+        "orca:Wanhao/Wanhao D9-400 MK2"
+      ],
+      "make": "Wanhao",
+      "model": "D9-400 MK2",
+      "technology": "FFF",
+      "bedWidthMm": 400,
+      "bedDepthMm": 400,
+      "bedHeightMm": 400,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "wanhao-d9-400-mk3",
+      "sourceKeys": [
+        "orca:Wanhao/Wanhao D9-400 MK3"
+      ],
+      "make": "Wanhao",
+      "model": "D9-400 MK3",
+      "technology": "FFF",
+      "bedWidthMm": 400,
+      "bedDepthMm": 400,
+      "bedHeightMm": 400,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "wanhao-d9-500-mk1",
+      "sourceKeys": [
+        "orca:Wanhao/Wanhao D9-500 MK1"
+      ],
+      "make": "Wanhao",
+      "model": "D9-500 MK1",
+      "technology": "FFF",
+      "bedWidthMm": 500,
+      "bedDepthMm": 500,
+      "bedHeightMm": 500,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "wanhao-d9-500-mk1-bltouch-kit",
+      "sourceKeys": [
+        "orca:Wanhao/Wanhao D9-500 MK1 BLTouch kit"
+      ],
+      "make": "Wanhao",
+      "model": "D9-500 MK1 BLTouch kit",
+      "technology": "FFF",
+      "bedWidthMm": 500,
+      "bedDepthMm": 500,
+      "bedHeightMm": 500,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "wanhao-d9-500-mk2",
+      "sourceKeys": [
+        "orca:Wanhao/Wanhao D9-500 MK2"
+      ],
+      "make": "Wanhao",
+      "model": "D9-500 MK2",
+      "technology": "FFF",
+      "bedWidthMm": 500,
+      "bedDepthMm": 500,
+      "bedHeightMm": 500,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
+      "id": "wanhao-d9-500-mk3",
+      "sourceKeys": [
+        "orca:Wanhao/Wanhao D9-500 MK3"
+      ],
+      "make": "Wanhao",
+      "model": "D9-500 MK3",
+      "technology": "FFF",
+      "bedWidthMm": 500,
+      "bedDepthMm": 500,
+      "bedHeightMm": 500,
+      "nozzleOptionsMm": [
+        0.4
+      ],
+      "defaultNozzleMm": 0.4,
+      "extruderCount": 1,
+      "sources": {
+        "bedDepthMm": "orca",
+        "bedHeightMm": "orca",
+        "bedWidthMm": "orca",
+        "defaultNozzleMm": "orca",
+        "extruderCount": "orca",
+        "nozzleOptionsMm": "orca"
+      }
+    },
+    {
       "id": "wanhao-duplicator-4s",
       "sourceKeys": [
         "cura:wanhao_d4s"
@@ -28263,6 +30046,12 @@
       "id": "generic-toolchanger-printer",
       "sourceKeys": [
         "orca:Custom/Generic ToolChanger Printer"
+      ]
+    },
+    {
+      "id": "m3d-enabler-d8500-mm-model",
+      "sourceKeys": [
+        "orca:M3D/M3D Enabler D8500 MM Model"
       ]
     },
     {

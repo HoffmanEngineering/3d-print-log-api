@@ -1,12 +1,12 @@
 [
   {
     "repo": "Ultimaker/Cura",
-    "tag": "5.13.0",
+    "tag": "5.14.0",
     "license": "LGPL-3.0"
   },
   {
     "repo": "SoftFever/OrcaSlicer",
-    "tag": "v2.4.2",
+    "tag": "v2.5.3",
     "license": "AGPL-3.0"
   }
 ]
