@@ -39,6 +39,7 @@ using PrintLogApi.Telemetry;
 using PrintLogApi.TestData;
 using PrintLogApi.Users;
 using PrintLogApi.Webhooks;
+using PrintLogApi.YearRecaps;
 
 namespace PrintLogApi;
 
@@ -276,6 +277,7 @@ public class Startup
         services.AddEmail(Configuration);
         services.AddSpoolTags(Configuration);
         services.AddPrinterCatalog(Configuration);
+        services.AddYearRecaps(Configuration);
         services.AddOptions<Services.SlicerSettings.CuraSettingsRetentionOptions>()
             .Bind(Configuration.GetSection(Services.SlicerSettings.CuraSettingsRetentionOptions.SectionName));
         services.AddHostedService<Services.SlicerSettings.CuraSettingsRetentionJob>();

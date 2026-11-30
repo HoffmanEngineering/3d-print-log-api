@@ -627,6 +627,16 @@ public class UserDeletionService : IUserDeletionService
                 .Where(f => f.CreatedById == userId)
                 .ExecuteDeleteAsync();
 
+            // Delete year recaps and goals. Both FKs cascade too; deleting explicitly keeps this
+            // method the one place that lists everything a user owns. A recap's featured print id
+            // is not a FK, so the prints above can go first.
+            await _context.YearRecaps
+                .Where(r => r.UserId == userId)
+                .ExecuteDeleteAsync();
+            await _context.PrintGoals
+                .Where(g => g.UserId == userId)
+                .ExecuteDeleteAsync();
+
             // Delete achievements. The FK cascades too; deleting explicitly keeps this method the
             // one place that lists everything a user owns.
             await _context.UserAchievements

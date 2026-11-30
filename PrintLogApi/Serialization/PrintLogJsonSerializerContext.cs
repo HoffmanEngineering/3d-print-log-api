@@ -4,6 +4,8 @@ using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Models.DTOs.Print;
 using PrintLogApi.Models.DTOs.Printer;
 using PrintLogApi.Models.DTOs.Sync;
+using PrintLogApi.Models.DTOs.YearRecaps;
+using PrintLogApi.YearRecaps;
 
 namespace PrintLogApi.Serialization;
 
@@ -57,4 +59,9 @@ namespace PrintLogApi.Serialization;
 // minute, all day, and the snapshot whenever it changes.
 [JsonSerializable(typeof(SyncVersionResponse))]
 [JsonSerializable(typeof(SyncSnapshot))]
+// Year in Prints: the stored snapshots, written to StatsJson through this context.
+[JsonSerializable(typeof(YearRecapStats))]
+[JsonSerializable(typeof(YearRecapCommunityStats))]
+[JsonSerializable(typeof(YearRecapDto))]
+[JsonSerializable(typeof(IReadOnlyList<PrintGoalDto>))]
 public partial class PrintLogJsonSerializerContext : JsonSerializerContext;
