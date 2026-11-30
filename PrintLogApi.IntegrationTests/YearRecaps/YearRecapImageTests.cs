@@ -80,6 +80,19 @@ public class YearRecapImageTests : IClassFixture<YearRecapClockFactory>
         Assert.NotEmpty(YearRecapImageRenderer.Render(model, kind));
     }
 
+    // Without its art a persona falls back to the colored circle, which is a placeholder, not a design.
+    [Fact]
+    public void EveryPersona_HasBundledArt()
+    {
+        foreach (var key in PersonaRules.Keys)
+        {
+            using var stream = typeof(YearRecapImageRenderer).Assembly.GetManifestResourceStream($"PrintLogApi.Assets.YearRecap.personas.{key}.png");
+            Assert.True(stream is not null, $"No art for persona '{key}'.");
+            using var bitmap = SKBitmap.Decode(stream);
+            Assert.True(bitmap is { Width: 512, Height: 512 }, $"Persona '{key}' art is not 512x512.");
+        }
+    }
+
     [Theory]
     [InlineData(RecapImageKind.Story)]
     [InlineData(RecapImageKind.Social)]

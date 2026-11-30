@@ -49,7 +49,7 @@ public static class YearRecapImageRenderer
     private static readonly Lazy<SKTypeface> Regular = new(() => LoadFont("Roboto-Regular.ttf"));
     private static readonly Lazy<SKTypeface> Bold = new(() => LoadFont("Roboto-Bold.ttf"));
 
-    /// <summary>The placeholder circle's color per persona, until the persona art is bundled.</summary>
+    /// <summary>The fallback circle's color per persona, drawn only if a persona's bundled art is missing.</summary>
     private static readonly Dictionary<string, SKColor> PersonaColors = new(StringComparer.Ordinal)
     {
         [PersonaRules.PrintFarm] = SKColor.Parse("#FF7043"),
@@ -178,7 +178,7 @@ public static class YearRecapImageRenderer
         canvas.DrawRect(0, 0, width, height, paint);
     }
 
-    /// <summary>The persona's art, or (until the art is bundled) a colored circle with its initial.</summary>
+    /// <summary>The persona's bundled 512x512 art, or, for an unknown key, a colored circle with its initial.</summary>
     private static void DrawPersona(SKCanvas canvas, string key, string title, float cx, float cy, float radius)
     {
         using var art = LoadPersona(key);
