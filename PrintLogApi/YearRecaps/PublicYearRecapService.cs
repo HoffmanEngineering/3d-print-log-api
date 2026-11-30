@@ -16,7 +16,11 @@ namespace PrintLogApi.YearRecaps;
 /// Not cached in process, for the reason <see cref="SeoMetadataService"/> gives: the keys are
 /// anonymous; the responses are edge-cacheable instead.
 /// </summary>
-public sealed class PublicYearRecapService(PrintLogContext db, YearRecapService recaps, IOptions<EmailOptions> emailOptions)
+public sealed class PublicYearRecapService(
+    PrintLogContext db,
+    YearRecapService recaps,
+    IOptions<EmailOptions> emailOptions,
+    IOptions<YearRecapOptions> recapOptions)
 {
     public const string UnnamedMaker = "A 3D Print Log maker";
     public const int SocialWidth = 1200;
@@ -24,16 +28,19 @@ public sealed class PublicYearRecapService(PrintLogContext db, YearRecapService 
 
     private string Web => emailOptions.Value.WebBaseUrl.TrimEnd('/');
 
-    /// <summary>The public recap behind <paramref name="slug"/>, or null when missing or private.</summary>
+    /// <summary>
+    /// The public recap behind <paramref name="slug"/>, or null when missing, private, withdrawn,
+    /// its owner is pending deletion, or the feature is off.
+    /// </summary>
     internal async Task<PublicRecap?> FindAsync(string? slug, CancellationToken ct)
     {
-        if (!IsSlug(slug))
+        if (!recapOptions.Value.Enabled || !IsSlug(slug))
         {
             return null;
         }
 
         var found = await db.YearRecaps.AsNoTracking()
-            .Where(r => r.PublicSlug == slug && r.IsPublic)
+            .Where(r => r.PublicSlug == slug && r.IsPublic && !r.IsWithdrawn && r.User.DeactivationDateTime == null)
             .Select(r => new { Row = r, r.User.DisplayName, r.User.ViewStatus })
             .SingleOrDefaultAsync(ct);
         if (found is null || YearRecapJson.ReadStats(found.Row.StatsJson) is not { } stats)

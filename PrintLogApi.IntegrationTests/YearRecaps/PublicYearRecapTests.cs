@@ -91,6 +91,48 @@ public class PublicYearRecapTests : IClassFixture<YearRecapClockFactory>
         Assert.Equal(await FingerprintAsync(missing), await FingerprintAsync(priv));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("/seo")]
+    [InlineData("/social-image")]
+    public async Task OwnerPendingDeletion_Is404(string suffix)
+    {
+        var seeded = await PublicRecapAsync();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<PrintLogContext>().Users.Where(u => u.Id == seeded.User.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.DeactivationDateTime, DateTimeOffset.UtcNow), Ct);
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _factory.CreateClient().GetAsync($"/api/YearRecaps/public/{seeded.Slug}{suffix}", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task WithdrawnRecap_Is404()
+    {
+        var seeded = await PublicRecapAsync();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<PrintLogContext>().YearRecaps.Where(r => r.UserId == seeded.User.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsWithdrawn, true), Ct);
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _factory.CreateClient().GetAsync($"/api/YearRecaps/public/{seeded.Slug}", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Disabled_PublicEndpointsAre404()
+    {
+        var seeded = await PublicRecapAsync();
+        using var disabled = _factory.WithWebHostBuilder(b => b.ConfigureAppConfiguration(c =>
+            c.AddInMemoryCollection(new Dictionary<string, string?> { ["YearRecap:Enabled"] = "false" })));
+
+        foreach (var suffix in new[] { "", "/seo", "/social-image" })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await disabled.CreateClient().GetAsync($"/api/YearRecaps/public/{seeded.Slug}{suffix}", Ct)).StatusCode);
+        }
+    }
+
     [Fact]
     public async Task Public_ShowsTheRecap_AndNeverContainsCostOrPrivateData()
     {
