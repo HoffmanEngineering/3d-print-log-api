@@ -2,7 +2,7 @@
 
 public static class YearRecapServiceCollectionExtensions
 {
-    /// <summary>Year in Prints: options, the calculator, the snapshot, recap and goal services, and the nightly job.</summary>
+    /// <summary>The year recap ("Sliced"): options, the calculator, the snapshot, recap and goal services, and the nightly job.</summary>
     public static IServiceCollection AddYearRecaps(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<YearRecapOptions>()

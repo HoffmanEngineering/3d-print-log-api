@@ -9,8 +9,8 @@ namespace PrintLogApi.YearRecaps;
 /// <summary>
 /// Share images, rendered on first request and kept in blob storage (spec §9). The blob name
 /// carries the recap's <see cref="YearRecap.Version"/> and a hash of every other input the image
-/// shows (display name, the photo used), so a featured print made private, or a renamed user,
-/// gets a new image instead of the cached one. The public variant loads a photo only when the
+/// shows (the renderer's layout version, display name, the photo used), so a featured print made
+/// private, a renamed user, or a change to the drawn text gets a new image instead of the cached one. The public variant loads a photo only when the
 /// print is Public.
 /// </summary>
 public sealed class YearRecapImageStore(
@@ -34,7 +34,7 @@ public sealed class YearRecapImageStore(
         var featured = await recaps.FeaturedAsync(recap, zone, forPublic, ct);
         var photoPath = featured?.ImageId is { } imageId ? await PhotoPathAsync(imageId, ct) : null;
 
-        var name = BlobName(recap, kind, forPublic, $"{displayName}\n{photoPath}");
+        var name = BlobName(recap, kind, forPublic, $"{YearRecapImageRenderer.LayoutVersion}\n{displayName}\n{photoPath}");
         var cached = await blobs.OpenReadAsync(Container, name, seekable: false, ct);
         if (cached is not null)
         {

@@ -1,8 +1,8 @@
-@* "Your 2026 in prints": the persona art and title, then one of three blocks (standard: three
+@* "Your 2026, sliced": the persona art and title, then one of three blocks (standard: three
    tiles; light: one line and the community totals; quiet: the tiles and a win-back line), the
    palette as plain colored cells (no images, so it shows with images blocked), and one button to
    the story page. The persona title is text under the art, so the email reads with images off. *@
-<EmailLayout Title="@YearRecapTemplates.Subject(Model)" Kicker="Year in prints" Headline="@YearRecapTemplates.Headline(Model)" Preheader="@YearRecapTemplates.Intro(Model)" Footer="Footer">
+<EmailLayout Title="@YearRecapTemplates.Subject(Model)" Kicker="Year, sliced" Headline="@YearRecapTemplates.Headline(Model)" Preheader="@YearRecapTemplates.Intro(Model)" Footer="Footer">
     <p style="margin:0 0 4px 0;">@EmailFormat.Greeting(Model.Name)</p>
     <p style="margin:0 0 20px 0;">@YearRecapTemplates.Intro(Model)</p>
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 20px 0;">
