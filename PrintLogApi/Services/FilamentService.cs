@@ -1497,14 +1497,35 @@ public class FilamentService(
     /// dialects differ only in where the returned column goes: <c>OUTPUT</c> on SQL Server,
     /// <c>RETURNING</c> on SQLite (3.35+), which the integration suite runs on. The column is
     /// aliased <c>Value</c>, which is what <c>SqlQuery&lt;int&gt;</c> reads.</para>
+    ///
+    /// <para>A personal workspace first catches up with its owner's <c>Users.LastSpoolNumber</c>,
+    /// in the same statement. The release before workspaces (during a deploy, or after a
+    /// rollback) numbers spools from the user's counter and leaves the workspace's behind;
+    /// reserving from the stale one would collide with those spools on the unique index. Kind 0
+    /// is <see cref="WorkspaceKind.Personal"/>. Goes with the user counter in the cleanup
+    /// migration.</para>
     /// </summary>
     private async Task<int> ReserveSpoolNumberAsync(long workspaceId, long legacyUserId, CancellationToken ct = default)
     {
         var query = context.Database.IsSqlServer()
             ? context.Database.SqlQuery<int>(
-                $"UPDATE [Workspaces] SET [LastSpoolNumber] = [LastSpoolNumber] + 1 OUTPUT INSERTED.[LastSpoolNumber] AS [Value] WHERE [Id] = {workspaceId}")
+                $"""
+                UPDATE [Workspaces] SET [LastSpoolNumber] = 1 + CASE
+                    WHEN [Kind] = 0 AND (SELECT [u].[LastSpoolNumber] FROM [Users] AS [u] WHERE [u].[Id] = [Workspaces].[CreatedById]) > [LastSpoolNumber]
+                    THEN (SELECT [u].[LastSpoolNumber] FROM [Users] AS [u] WHERE [u].[Id] = [Workspaces].[CreatedById])
+                    ELSE [LastSpoolNumber] END
+                OUTPUT INSERTED.[LastSpoolNumber] AS [Value]
+                WHERE [Id] = {workspaceId}
+                """)
             : context.Database.SqlQuery<int>(
-                $"UPDATE \"Workspaces\" SET \"LastSpoolNumber\" = \"LastSpoolNumber\" + 1 WHERE \"Id\" = {workspaceId} RETURNING \"LastSpoolNumber\" AS \"Value\"");
+                $"""
+                UPDATE "Workspaces" SET "LastSpoolNumber" = 1 + CASE
+                    WHEN "Kind" = 0 AND (SELECT "u"."LastSpoolNumber" FROM "Users" AS "u" WHERE "u"."Id" = "Workspaces"."CreatedById") > "LastSpoolNumber"
+                    THEN (SELECT "u"."LastSpoolNumber" FROM "Users" AS "u" WHERE "u"."Id" = "Workspaces"."CreatedById")
+                    ELSE "LastSpoolNumber" END
+                WHERE "Id" = {workspaceId}
+                RETURNING "LastSpoolNumber" AS "Value"
+                """);
 
         // AsAsyncEnumerable rather than a LINQ operator: anything composed on top would make EF
         // wrap the statement in a SELECT, which an UPDATE cannot sit inside.

@@ -96,10 +96,35 @@ public class DatabaseLoadIndexTests
 
         var index = Index(context, typeof(Print), "IX_Prints_PrinterId_StartDate");
         Assert.Equal(["PrinterId", "StartDate"], Columns(index));
-        Assert.Equal(["Status"], index.GetIncludeProperties());
+        Assert.Contains("Status", index.GetIncludeProperties()!);
 
         var names = Model(context).FindEntityType(typeof(Print))!.GetIndexes().Select(i => i.GetDatabaseName()).ToList();
         Assert.DoesNotContain("IX_Prints_PrinterId", names);
+    }
+
+    /// <summary>
+    /// A workspace's own prints are reached through its printers (a print belongs to its
+    /// printer's workspace), so the owner-view summary, the grouped feed, statistics, the CSV
+    /// export, every analytics tab and the sync totals seek this index by PrinterId instead of
+    /// <c>IX_Prints_CreatedById</c> or <c>IX_Prints_Summary</c>. It covers what those two covered,
+    /// so none of them goes back to the clustered index (Notes in row) once per print on S0.
+    /// </summary>
+    [Fact]
+    public void WorkspacePrintQueries_SeekByPrinter_CoveringWhatTheCreatorIndexesCovered()
+    {
+        using var context = SqlServerContext();
+
+        var index = Index(context, typeof(Print), "IX_Prints_PrinterId_StartDate");
+        var covered = Columns(index).Concat(index.GetIncludeProperties()!).ToHashSet();
+        var creator = Index(context, typeof(Print), "IX_Prints_CreatedById");
+        var summary = Index(context, typeof(Print), "IX_Prints_Summary");
+        var needed = creator.GetIncludeProperties()!
+            .Concat(Columns(summary)).Concat(summary.GetIncludeProperties()!)
+            .Append(nameof(Print.ProjectId))
+            .Where(c => c != nameof(Print.Id))
+            .ToHashSet();
+
+        Assert.Empty(needed.Except(covered));
     }
 
     /// <summary>

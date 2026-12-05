@@ -32,8 +32,15 @@ workspace) instead of a bare user id.
   workspace, throws `WorkspaceNotFoundException`, which `WorkspaceExceptionFilter` answers with 404.
 - **MCP tools:** `McpUserContext.RequireCallerAsync` (personal workspace in Phase 0).
 - **Device tokens and Spoolman basic auth:** the grant's or connection's workspace travels as the
-  `printlog:workspace_id` claim. `WorkspaceClaimTypes.BoundWorkspaceId(User)` returns it for write
-  checks: a bound credential acts only in its workspace even where its user could act elsewhere.
+  `printlog:workspace_id` claim, and `IWorkspaceContext` makes it the active workspace.
+  `WorkspaceClaimTypes.BoundWorkspaceId(User)` returns it for write checks. **Only some paths check
+  it yet:** print create, claim and edit (`PrintsController.CredentialReaches`), the Moonraker
+  `started` event, connections and bridges. Printer edits, slot load/unload, by-id print and
+  printer reads, files and slicer settings build a roles-only caller and accept any workspace the
+  user belongs to. In Phase 0 every grant is in its user's personal workspace, so nothing leaks;
+  before Phase 1b pairs devices into shared workspaces, every `[DeviceAccess]` and Spoolman path
+  must refuse other workspaces (put the bound workspace into `WorkspaceCaller`, or check it in one
+  helper).
 - **Background jobs and anything without a request:** `IWorkspaceCallers.ForUserAsync(userId,
   activeWorkspaceId: null, ct)`, or `PersonalWorkspaces.FindAsync` when only the id is needed (it
   never writes; `GetOrCreateAsync` saves the context).
@@ -52,8 +59,9 @@ membership change.
   action there. Nothing moves between workspaces: a print cannot be pointed at a printer in another
   workspace, and a spool used by a print must be in the print's workspace.
 - **Caches** key on the workspace: `ICacheVersionService.InvalidateResourceCaches(userId, ws)` on
-  every write, `WorkspaceAndUserVersion(ws, user)` in keys. Include the workspace **id** in a key,
-  not only its version: two workspaces can share a version number.
+  every write, `WorkspaceAndUserVersion(ws, user)` in keys. Versions are random, so the version
+  alone separates workspaces; the analytics and printer summary keys also carry the workspace id,
+  which keeps a key readable when you debug it.
 - **Watch the silent change.** Swapping a `long userId` parameter for `long workspaceId` still
   compiles at every caller. Rename the method or add a parameter so each caller fails to compile and
   gets checked.
@@ -83,8 +91,11 @@ there means a user key.
 version keeps writing rows without a workspace while the migration runs: once before the app
 serves requests and once ten minutes later.
 
-Both are temporary. The Phase 1a cleanup migration (`WorkspaceId` NOT NULL, dropping
-`Printer.UserId` and `User.LastSpoolNumber`) removes the hook and the catch-up job with them.
+Both are temporary. The cleanup migration (`WorkspaceId` NOT NULL, dropping `Printer.UserId` and
+`User.LastSpoolNumber`), due once Phase 1 has been live a release, removes the hook and the
+catch-up job with them. Until then a personal workspace's spool counter catches up with
+`Users.LastSpoolNumber` on every reservation (`FilamentService.ReserveSpoolNumberAsync`), because
+the release before workspaces numbers spools from the user's counter.
 
 ## Account deletion
 

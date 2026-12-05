@@ -828,9 +828,29 @@ public class PrintLogContext : DbContext
         // Prints on a printer by start: PrinterPopularityJob's "printed since the cutoff" check and
         // LinkPrintingRows' newest print still printing. Leads with PrinterId, so it replaces the
         // foreign key's own index. Built online by the QueryStoreIndexes migration.
+        //
+        // Also how a workspace reaches its own prints (a print belongs to its printer's
+        // workspace): the owner-view summary, grouped feed, statistics, CSV export, analytics and
+        // sync totals seek it by PrinterId, so it covers what IX_Prints_CreatedById and
+        // IX_Prints_Summary covered for the per-user queries they replaced. Widened online by the
+        // CoverWorkspacePrintQueries migration.
         modelBuilder.Entity<Print>()
             .HasIndex(p => new { p.PrinterId, p.StartDate })
-            .IncludeProperties(p => new { p.Status })
+            .IncludeProperties(p => new
+            {
+                p.Status,
+                p.CreatedById,
+                p.CreatedDate,
+                p.ViewStatus,
+                p.Title,
+                p.ProjectId,
+                p.Source,
+                p.Slicer,
+                p.PrintTimeInSeconds,
+                p.EstimatedPrintTimeInSeconds,
+                p.FilamentUsageMg,
+                p.EstimatedFilamentUsageMg,
+            })
             .HasDatabaseName("IX_Prints_PrinterId_StartDate");
 
         // A narrow copy of what lookups by id read: a spool's usage-row ownership check

@@ -146,6 +146,34 @@ public class FilamentWorkspaceTests(CustomWebApplicationFactory factory) : IClas
     }
 
     [Fact]
+    public async Task NewSpool_InPersonalWorkspace_CatchesUpWithAUserCounterThatMovedAhead()
+    {
+        // The previous release (and a rollback to it) numbers spools from Users.LastSpoolNumber
+        // and leaves the personal workspace's counter behind; reserving from the stale counter
+        // would collide with those spools on the (WorkspaceId, SpoolNumber) index.
+        var owner = await _kit.NewUserAsync();
+        await SetWorkspaceCounterAsync(owner.PersonalWorkspaceId, 10);
+        await SeedNumberedSpoolAsync(owner, owner.PersonalWorkspaceId, 11);
+        await _kit.WithDbAsync(db => db.Users.Where(u => u.Id == owner.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.LastSpoolNumber, 11), Ct));
+
+        var created = await PostFilamentAsync(owner, workspaceId: null);
+
+        Assert.Equal(12, created.SpoolNumber);
+    }
+
+    [Fact]
+    public async Task NewSpool_InSharedWorkspace_IgnoresItsCreatorsUserCounter()
+    {
+        var owner = await _kit.NewUserAsync();
+        var shared = await _kit.NewSharedWorkspaceAsync(owner);
+        await _kit.WithDbAsync(db => db.Users.Where(u => u.Id == owner.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.LastSpoolNumber, 50), Ct));
+
+        var created = await PostFilamentAsync(owner, shared);
+
+        Assert.Equal(1, created.SpoolNumber);
+    }
+
+    [Fact]
     public async Task GetFilamentBySpoolNumber_LooksInTheActiveWorkspace()
     {
         var owner = await _kit.NewUserAsync();
@@ -277,6 +305,13 @@ public class FilamentWorkspaceTests(CustomWebApplicationFactory factory) : IClas
         db.Printers.Add(printer);
         await db.SaveChangesAsync(Ct);
         return printer.Id;
+    });
+
+    private Task<Guid> SeedNumberedSpoolAsync(TestUser owner, long workspaceId, int spoolNumber) => _kit.WithDbAsync(async db =>
+    {
+        var id = await SeedSpoolAsync(owner, workspaceId);
+        await db.Filaments.Where(f => f.Id == id).ExecuteUpdateAsync(s => s.SetProperty(f => f.SpoolNumber, spoolNumber), Ct);
+        return id;
     });
 
     private Task<Guid> SeedSpoolAsync(TestUser owner, long workspaceId) => _kit.WithDbAsync(async db =>

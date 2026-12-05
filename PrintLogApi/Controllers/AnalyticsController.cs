@@ -79,8 +79,9 @@ public class AnalyticsController(
 
         var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
         var workspaceId = caller.ActiveWorkspaceId;
-        // The workspace's id, not only its version: two workspaces can share a version number.
-        // The user stays in the key because cost settings are still the caller's own (Phase 0).
+        // The workspace's version separates workspaces; its id is there too so a key can be read
+        // when debugging. The user stays in the key because cost settings are still the caller's
+        // own (Phase 0).
         var version = cacheVersionService.WorkspaceAndUserVersion(workspaceId, userId.Value);
         var cacheKey = $"{name}:w{workspaceId}:v{version}:{filter.CacheKey(userId.Value)}";
 

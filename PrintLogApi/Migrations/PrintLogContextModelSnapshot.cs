@@ -1832,7 +1832,7 @@ namespace PrintLogApi.Migrations
                     b.HasIndex("PrinterId", "StartDate")
                         .HasDatabaseName("IX_Prints_PrinterId_StartDate");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("PrinterId", "StartDate"), new[] { "Status" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("PrinterId", "StartDate"), new[] { "Status", "CreatedById", "CreatedDate", "ViewStatus", "Title", "ProjectId", "Source", "Slicer", "PrintTimeInSeconds", "EstimatedPrintTimeInSeconds", "FilamentUsageMg", "EstimatedFilamentUsageMg" });
 
                     b.HasIndex("CreatedById", "ExternalSource", "ExternalId")
                         .IsUnique()
