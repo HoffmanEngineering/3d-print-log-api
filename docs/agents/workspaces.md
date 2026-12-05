@@ -87,21 +87,37 @@ gets its owner's personal workspace, created in the same save if needed. It keep
 and seeders that insert rows directly correct. `UserApiKey` is never assigned: a null workspace
 there means a user key.
 
-`WorkspaceCatchUpService` repeats the migration's backfill after a deploy, because the previous app
-version keeps writing rows without a workspace while the migration runs: once before the app
-serves requests and once ten minutes later.
+`WorkspaceCatchUpService` repeats the backfill (`BackfillWorkspaces`) after a deploy, because the
+previous app version keeps writing rows without a workspace while the migrations run: once before
+the app serves requests and once ten minutes later. Each table is filled on its own, so one failure
+does not stop the rest. A spool whose number its personal workspace already holds is filled
+without the number and renumbered on its first lookup by number. The `WorkspaceCatchUp` event
+carries `Unassigned`, the owned rows still without a workspace after the run: above 0, those rows
+are missing from lists, sync, webhooks and usage.
+
+The migrations are split for the same reason: `AddWorkspaces` is schema only, so its locks on the
+live tables are short, and `BackfillWorkspaces` builds the `WorkspaceId` indexes online and fills
+rows in batches of 2,000, outside any transaction.
 
 Both are temporary. The cleanup migration (`WorkspaceId` NOT NULL, dropping `Printer.UserId` and
 `User.LastSpoolNumber`), due once Phase 1 has been live a release, removes the hook and the
-catch-up job with them. Until then a personal workspace's spool counter catches up with
-`Users.LastSpoolNumber` on every reservation (`FilamentService.ReserveSpoolNumberAsync`), because
-the release before workspaces numbers spools from the user's counter.
+catch-up job with them. Until then a personal workspace reserves spool numbers on its owner's
+`Users.LastSpoolNumber` first, then raises the workspace's counter
+(`FilamentService.ReserveSpoolNumberAsync`): the release before workspaces numbers spools with an
+atomic increment of the user's counter, so both releases queue on the same row and cannot take the
+same number.
 
 ## Account deletion
 
 `UserDeletionService` deletes the user's memberships, their personal workspace and any shared
 workspace where they are the only member, after everything in them. Blocking deletion while the
 user is the last Owner of a workspace with other members arrives in Phase 1.
+
+`Memberships.UserId` and `Workspaces.CreatedById` cascade from `Users` (`CascadeWorkspaceUserDeletes`),
+so the release before workspaces, which deletes the Users row without knowing these tables, can
+still delete accounts during a deploy or after a rollback. Phase 1 must reassign a shared
+workspace's creator before the user row goes (spec 9.2), or the cascade tries to delete that
+workspace too.
 
 ## Tests
 
