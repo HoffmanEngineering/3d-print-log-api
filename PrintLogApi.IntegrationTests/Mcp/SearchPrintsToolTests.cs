@@ -77,18 +77,15 @@ public class SearchPrintsToolTests : IClassFixture<McpDataWebApplicationFactory>
     }
 
     [Fact]
-    public async Task ForeignProjectAndPrinter_AreNotLeaked_OnTheCallersOwnPrint()
+    public async Task PrintTheCallerMadeOnAnotherUsersPrinter_IsNotListed_AndLeaksNothing()
     {
-        // Corrupt cross-owner references on a print the caller DOES own. Gating only on
-        // "navigation is not null" would return another user's project and printer names.
+        // A print belongs to its printer's workspace, so the caller's print on another user's
+        // printer (in that user's project) is in that user's workspace, not the caller's: it is
+        // not listed, and neither the project's nor the printer's name goes out.
         await using var client = await _factory.ConnectAsync();
         var (page, rawJson) = ParsePage(await Search(client, new() { ["pageSize"] = 100 }));
 
-        var item = Assert.Single(page.Items, i => i.Id == McpTestData.CrossOwnerRefPrintId);
-        Assert.Null(item.ProjectName);
-        Assert.Null(item.ProjectId);
-        Assert.Null(item.PrinterName);
-        Assert.Null(item.PrinterId);
+        Assert.DoesNotContain(page.Items, i => i.Id == McpTestData.CrossOwnerRefPrintId);
         Assert.DoesNotContain("SECRET FOREIGN PROJECT", rawJson);
         Assert.DoesNotContain("Other User Printer", rawJson);
     }

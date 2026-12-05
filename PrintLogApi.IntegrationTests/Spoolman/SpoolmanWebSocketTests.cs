@@ -17,9 +17,16 @@ namespace PrintLogApi.IntegrationTests.Spoolman;
 /// </summary>
 public class SpoolmanWebSocketTests(SpoolmanWebSocketTests.Factory factory) : IClassFixture<SpoolmanWebSocketTests.Factory>
 {
-    /// <summary>Re-checks open sockets every second, so revocation is observable inside a test.</summary>
+    /// <summary>
+    /// Re-checks open sockets every second, so revocation is observable inside a test. That recheck
+    /// queries the database in the background while the tests' requests run, so the host is on a
+    /// <see cref="SqliteFileDatabase"/>: on the suite's shared in-memory connection a context
+    /// starting mid-recheck fails with SQLite error 5.
+    /// </summary>
     public sealed class Factory : CustomWebApplicationFactory
     {
+        private readonly SqliteFileDatabase _database = new();
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
@@ -27,6 +34,22 @@ public class SpoolmanWebSocketTests(SpoolmanWebSocketTests.Factory factory) : IC
             {
                 ["Spoolman:SocketRecheckSeconds"] = "1",
             }));
+            builder.ConfigureServices(services => _database.Register(services));
+        }
+
+        protected override void PrepareDatabase(PrintLogContext db)
+        {
+            base.PrepareDatabase(db);
+            SqliteFileDatabase.UseWriteAheadLogging(db);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing)
+            {
+                _database.Dispose();
+            }
         }
     }
 

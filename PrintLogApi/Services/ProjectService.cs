@@ -4,6 +4,7 @@ using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Project;
 using PrintLogApi.Services.PlanLimits;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
@@ -14,12 +15,13 @@ public class ProjectService(
     ICacheVersionService cacheVersionService,
     IImageProcessingService imageProcessing,
     IProcessedImageWriter imageWriter,
-    IPlanLimits planLimits) : IProjectService
+    IPlanLimits planLimits,
+    IWorkspaceAccess workspaceAccess) : IProjectService
 {
     public async Task<Mcp.McpPage<Mcp.ProjectListItem>> ListProjectsForMcp(
-        long userId, int page, int pageSize, string? search, Project.ProjectStatus? status, System.Threading.CancellationToken ct)
+        WorkspaceCaller caller, int page, int pageSize, string? search, Project.ProjectStatus? status, System.Threading.CancellationToken ct)
     {
-        var query = context.Projects.AsNoTracking().Where(p => p.CreatedById == userId);
+        var query = context.Projects.AsNoTracking().InWorkspace(caller.ActiveWorkspaceId);
         if (!string.IsNullOrWhiteSpace(search))
         {
             // Contains, as the REST search below uses: it escapes %, _ and [ so the search is
@@ -99,12 +101,13 @@ public class ProjectService(
     }
 
     public async Task<Mcp.CreateProjectResult> CreateProjectForMcp(
-        long userId, string name, string? reference, string? description, string? url,
+        WorkspaceCaller caller, string name, string? reference, string? description, string? url,
         Project.ProjectStatus status, Project.ProjectViewStatus viewStatus,
         DateOnly? startDate, DateOnly? finishDate, string? idempotencyKey,
         System.Threading.CancellationToken ct)
     {
         const string toolName = "create_project";
+        var userId = caller.UserId;
 
         idempotencyKey = RequireIdempotencyKey(idempotencyKey);
         string? fingerprint = null;
@@ -112,11 +115,18 @@ public class ProjectService(
         {
             fingerprint = Mcp.McpRequestFingerprint.ComputeCreateProject(
                 name, reference, description, url, status, viewStatus, startDate, finishDate);
-            var replay = await FindIdempotentProject(userId, toolName, idempotencyKey, fingerprint, ct);
+            var replay = await FindIdempotentProject(caller, toolName, idempotencyKey, fingerprint, ct);
             if (replay != null)
             {
                 return replay;
             }
+        }
+
+        // After the replay lookup, as the material tool does: a retry of a create that went
+        // through replays even if the caller's role has changed since.
+        if (!workspaceAccess.Can(caller, caller.ActiveWorkspaceId, WorkspaceAction.CreateProject))
+        {
+            throw Mcp.McpToolException.Forbidden("Your role in this workspace cannot add projects.");
         }
 
         // Validated AFTER the replay lookup, deliberately. A create with a finish override and
@@ -149,6 +159,7 @@ public class ProjectService(
             FinishDateOverride = finishDate,
             CreatedById = userId,
             UpdatedById = userId,
+            WorkspaceId = caller.ActiveWorkspaceId,
         };
 
         if (idempotencyKey == null)
@@ -169,7 +180,7 @@ public class ProjectService(
                 // only, then replay the winner. No such record means the failure was something
                 // else entirely — rethrow rather than reporting it as an idempotency problem.
                 context.ChangeTracker.Clear();
-                var concurrent = await FindIdempotentProject(userId, toolName, idempotencyKey, fingerprint, ct);
+                var concurrent = await FindIdempotentProject(caller, toolName, idempotencyKey, fingerprint, ct);
                 if (concurrent != null)
                 {
                     return concurrent;
@@ -178,7 +189,7 @@ public class ProjectService(
             }
         }
 
-        cacheVersionService.InvalidateUserCache(userId);
+        cacheVersionService.InvalidateResourceCaches(userId, project.WorkspaceId);
         return new Mcp.CreateProjectResult(await DescribeAsync(project, ct), WasReplayed: false);
     }
 
@@ -207,8 +218,9 @@ public class ProjectService(
     }
 
     private async Task<Mcp.CreateProjectResult?> FindIdempotentProject(
-        long userId, string toolName, string key, string? fingerprint, System.Threading.CancellationToken ct)
+        WorkspaceCaller caller, string toolName, string key, string? fingerprint, System.Threading.CancellationToken ct)
     {
+        var userId = caller.UserId;
         var record = await context.McpIdempotencyRecords.AsNoTracking()
             .FirstOrDefaultAsync(r => r.UserId == userId && r.ToolName == toolName && r.IdempotencyKey == key, ct);
         if (record == null)
@@ -225,11 +237,13 @@ public class ProjectService(
         }
 
         // Reads only its OWN target field. A record scoped to this tool with no CreatedProjectId
-        // is dangling, whatever else it may carry. Ownership is re-checked in the predicate.
+        // is dangling, whatever else it may carry. Membership of the project's workspace is
+        // re-checked in the predicate: a caller who has left it gets no replay.
         var projectId = record.CreatedProjectId;
         var project = projectId.HasValue
             ? await context.Projects.AsNoTracking()
-                .FirstOrDefaultAsync(p => p.Id == projectId.Value && p.CreatedById == userId, ct)
+                .InWorkspaces(caller.WorkspaceIds)
+                .FirstOrDefaultAsync(p => p.Id == projectId.Value, ct)
             : null;
         if (project == null)
         {
@@ -292,19 +306,26 @@ public class ProjectService(
     }
 
     public async Task<Mcp.ProjectWriteResult> UpdateProjectForMcp(
-        long userId, Guid id, string? name, string? reference, string? description, string? url,
+        WorkspaceCaller caller, Guid id, string? name, string? reference, string? description, string? url,
         Project.ProjectStatus? status, Project.ProjectViewStatus? viewStatus,
         DateOnly? startDate, DateOnly? finishDate, bool clearStartDate, bool clearFinishDate,
         System.Threading.CancellationToken ct)
     {
         // Include the prints: the validation below and the echo both need them, and this tool
         // is the one place a caller can pin a finish date without ever seeing the derived start.
+        var userId = caller.UserId;
         var project = await context.Projects
             .Include(p => p.Prints!)
-            .FirstOrDefaultAsync(p => p.Id == id && p.CreatedById == userId, ct);
+            .InWorkspaces(caller.WorkspaceIds)
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (project == null)
         {
             throw Mcp.McpToolException.NotFound("Project not found.");
+        }
+        if (!workspaceAccess.CanEdit(caller, project.WorkspaceId, project.CreatedById,
+                WorkspaceAction.EditOwnProject, WorkspaceAction.EditAnyProject))
+        {
+            throw Mcp.McpToolException.Forbidden("Your role in this workspace cannot change this project.");
         }
         if (name != null) project.Name = name;
         if (reference != null) project.Reference = reference;
@@ -333,16 +354,16 @@ public class ProjectService(
 
         project.UpdatedById = userId;
         await context.SaveChangesAsync(ct);
-        cacheVersionService.InvalidateUserCache(userId);
+        cacheVersionService.InvalidateResourceCaches(userId, project.WorkspaceId);
         return await DescribeAsync(project, ct);
     }
 
     public async Task<PagedList<ProjectSummaryDto>> GetProjectSummariesAsync(
-        int pageNumber, int pageSize, long userId,
+        int pageNumber, int pageSize, long workspaceId,
         string? search = null, Project.ProjectStatus? status = null, string sortBy = "updatedDate")
     {
         IQueryable<Project> query = context.Projects
-            .Where(p => p.CreatedById == userId)
+            .InWorkspace(workspaceId)
             .Include(p => p.Images!)
             .Include(p => p.Prints!)
                 .ThenInclude(pr => pr.FilamentUsage!)
@@ -395,8 +416,12 @@ public class ProjectService(
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<Project> CreateProjectAsync(AddProjectDto dto, long userId)
+    public async Task<Project> CreateProjectAsync(AddProjectDto dto, WorkspaceCaller caller)
     {
+        if (!workspaceAccess.Can(caller, caller.ActiveWorkspaceId, WorkspaceAction.CreateProject))
+            throw new ForbiddenException();
+        var userId = caller.UserId;
+
         // DateTime.UtcNow, not project.CreatedDate: CreatedDate is stamped by the SaveChanges
         // override in PrintLogContext, so before the save it is still default(DateTime) —
         // 0001-01-01. Validating against that would let every past-dated finish override
@@ -408,6 +433,7 @@ public class ProjectService(
         project.Id = Guid.NewGuid();
         project.CreatedById = userId;
         project.UpdatedById = userId;
+        project.WorkspaceId = caller.ActiveWorkspaceId;
 
         context.Projects.Add(project);
         await context.SaveChangesAsync();
@@ -602,20 +628,32 @@ public class ProjectService(
                 ThumbnailPath = pi.ThumbnailFile != null ? pi.ThumbnailFile.Path : null,
                 ProjectViewStatus = pi.Project.ViewStatus,
                 ProjectCreatedById = pi.Project.CreatedById,
+                ProjectWorkspaceId = pi.Project.WorkspaceId,
             })
             .AsNoTracking()
             .SingleOrDefaultAsync(ct);
 
         if (data == null) return null;
 
+        // A private project's images are for its creator and the members of its workspace; to
+        // anyone else, a visitor included, they look missing.
         var isPrivate = !Project.IsViewableByNonOwner(data.ProjectViewStatus);
-        if (isPrivate && (!userId.HasValue || userId.Value != data.ProjectCreatedById))
+        if (isPrivate && !(userId.HasValue && await CanSeePrivateProjectAsync(
+                userId.Value, data.ProjectCreatedById, data.ProjectWorkspaceId, ct)))
             return null;
 
         return thumbnail
             ? StoredImageRef.ThumbnailOrOriginal(
                 data.ThumbnailPath, data.OriginalPath, data.ContentType, sharedCacheable: !isPrivate)
             : new StoredImageRef(data.OriginalPath, data.ContentType, SharedCacheable: !isPrivate);
+    }
+
+    private async Task<bool> CanSeePrivateProjectAsync(
+        long userId, long createdById, long? workspaceId, CancellationToken ct)
+    {
+        if (userId == createdById) return true;
+        return workspaceId is { } ws
+            && await context.Memberships.AnyAsync(m => m.WorkspaceId == ws && m.UserId == userId, ct);
     }
 
     /// <summary>

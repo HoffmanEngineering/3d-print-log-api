@@ -14,6 +14,7 @@ using PrintLogApi.Models.DTOs.SpoolTags;
 using PrintLogApi.Models.SortEnums;
 using PrintLogApi.Services;
 using PrintLogApi.SpoolTags;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Controllers;
 
@@ -30,8 +31,12 @@ public class FilamentsController(
     PrintLogContext context,
     IBlobStorageService blobStorageService,
     TagReadService tagReadService,
-    TelemetryClient telemetry) : ControllerBase
+    TelemetryClient telemetry,
+    IWorkspaceContext workspaceContext,
+    IWorkspaceAccess workspaceAccess) : ControllerBase
 {
+    private Task<WorkspaceCaller?> CallerAsync() => workspaceContext.GetCallerAsync(HttpContext.RequestAborted);
+
     /// <summary>
     /// Largest accepted image upload. Referenced by the action's [RequestSizeLimit] as well
     /// as its body check, so the two cannot drift apart.
@@ -72,13 +77,12 @@ public class FilamentsController(
         [FromQuery] List<FilamentFinishType>? finishTypes = null,
         [FromQuery] List<FilamentEffect>? effects = null)
     {
-        long? currentUserId = User.GetUserId();
-        if (!currentUserId.HasValue)
+        if (await CallerAsync() is not { } caller)
         {
             return Unauthorized("Please login before requesting filaments.");
         }
 
-        return await filamentService.GetFilamentSummaryForUser(currentUserId.Value,
+        return await filamentService.GetFilamentSummaryInWorkspace(caller.ActiveWorkspaceId,
             sortRequest.SortDirection,
             sortRequest.SortColumn,
             pagingRequest.PageNumber,
@@ -129,7 +133,8 @@ public class FilamentsController(
             return Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest);
         }
 
-        if (filament is null)
+        // Tags stay per creator in Phase 0, so the spool can be in a workspace the user has left.
+        if (filament is null || !workspaceAccess.Can((await CallerAsync())!, filament.WorkspaceId, WorkspaceAction.Read))
         {
             return NotFound();
         }
@@ -161,15 +166,14 @@ public class FilamentsController(
     [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
     public async Task<ActionResult<TagReadResponse>> ResolveTagRead([FromBody] TagReadRequest request)
     {
-        var userId = User.GetUserId();
-        if (!userId.HasValue)
+        if (await CallerAsync() is not { } caller)
         {
             return Unauthorized();
         }
 
         try
         {
-            return await tagReadService.ResolveAsync(userId.Value, request, HttpContext.RequestAborted);
+            return await tagReadService.ResolveAsync(caller, request, HttpContext.RequestAborted);
         }
         catch (BadRequestException ex)
         {
@@ -181,10 +185,10 @@ public class FilamentsController(
     /// Find the current user's spool by its spool number.
     /// </summary>
     /// <remarks>
-    /// Every spool has a short number of its own (1, 2, 3…), unique among the user's spools and
-    /// never reused after a delete, so a number written on a label always means the same spool.
-    /// Spoolman-compatible clients use it as the spool id. Inactive spools are included. Another
-    /// user's number is a 404.
+    /// Every spool has a short number of its own (1, 2, 3…), unique among the workspace's spools
+    /// and never reused after a delete, so a number written on a label always means the same spool.
+    /// Spoolman-compatible clients use it as the spool id. Inactive spools are included. The number
+    /// is looked up in the active workspace.
     /// </remarks>
     /// <param name="spoolNumber">The spool number.</param>
     /// <response code="200">The spool with that number.</response>
@@ -195,13 +199,12 @@ public class FilamentsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<FilamentDetailDto>> GetFilamentBySpoolNumber(int spoolNumber)
     {
-        var userId = User.GetUserId();
-        if (!userId.HasValue)
+        if (await CallerAsync() is not { } caller)
         {
             return Unauthorized();
         }
 
-        var filament = await filamentService.GetFilamentBySpoolNumber(userId.Value, spoolNumber, HttpContext.RequestAborted);
+        var filament = await filamentService.GetFilamentBySpoolNumber(caller.ActiveWorkspaceId, spoolNumber, HttpContext.RequestAborted);
         if (filament is null)
         {
             return NotFound();
@@ -233,9 +236,7 @@ public class FilamentsController(
         }
 
 
-        var currentUserId = User.GetUserId();
-
-        if (currentUserId != filament.CreatedById)
+        if (!workspaceAccess.Can((await CallerAsync())!, filament.WorkspaceId, WorkspaceAction.Read))
         {
             return Forbid();
         }
@@ -288,7 +289,7 @@ public class FilamentsController(
             return Unauthorized();
         }
 
-        if (!await filamentService.CanUserAccessFilament(userId.Value, id))
+        if (!workspaceAccess.Can((await CallerAsync())!, existingFilament.WorkspaceId, WorkspaceAction.EditSpool))
         {
             return Forbid();
         }
@@ -336,9 +337,7 @@ public class FilamentsController(
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<FilamentDetailDto>> PostFilament(AddFilamentDto filamentDto)
     {
-        var userId = User.GetUserId();
-
-        if (!userId.HasValue)
+        if (await CallerAsync() is not { } caller)
         {
             return Unauthorized();
         }
@@ -346,7 +345,11 @@ public class FilamentsController(
         Filament newFilament;
         try
         {
-            newFilament = await filamentService.AddFilament(filamentDto, userId.Value);
+            newFilament = await filamentService.AddFilament(filamentDto, caller);
+        }
+        catch (ForbiddenException)
+        {
+            return Forbid();
         }
         catch (BadRequestException ex)
         {
@@ -374,15 +377,14 @@ public class FilamentsController(
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> DeleteFilament(Guid id)
     {
-        var userId = User.GetUserId();
-
-        if (!userId.HasValue)
+        if (await CallerAsync() is not { } caller)
         {
             return Unauthorized();
         }
 
-
-        if (!await filamentService.CanUserAccessFilament(userId.Value, id))
+        // A missing spool is a 403 too, as it has always been here.
+        var spool = await context.Filaments.Where(f => f.Id == id).Select(f => new { f.WorkspaceId }).FirstOrDefaultAsync(HttpContext.RequestAborted);
+        if (spool is null || !workspaceAccess.Can(caller, spool.WorkspaceId, WorkspaceAction.EditSpool))
         {
             return Forbid();
         }
@@ -420,8 +422,7 @@ public class FilamentsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> AdjustRemaining(Guid id, [FromBody] AdjustFilamentRemainingDto dto, CancellationToken ct)
     {
-        var userId = User.GetUserId();
-        if (!userId.HasValue)
+        if (await CallerAsync() is not { } caller)
         {
             return Unauthorized();
         }
@@ -448,8 +449,12 @@ public class FilamentsController(
 
         try
         {
-            var result = await filamentService.AdjustMaterialRemainingForMcp(userId.Value, id, source, dto.Delta, dto.Notes, ct);
+            var result = await filamentService.AdjustMaterialRemainingForMcp(caller, id, source, dto.Delta, dto.Notes, ct);
             return Ok(new AdjustFilamentRemainingResultDto { BeforeGrams = result.BeforeGrams, AfterGrams = result.AfterGrams });
+        }
+        catch (McpToolException ex) when (ex.Code == "forbidden")
+        {
+            return Forbid();
         }
         catch (McpToolException ex) when (ex.Code is "not_found" or "invalid_arguments")
         {
@@ -472,8 +477,7 @@ public class FilamentsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SetActive(Guid id, [FromBody] SetFilamentActiveDto dto, CancellationToken ct)
     {
-        var userId = User.GetUserId();
-        if (!userId.HasValue)
+        if (await CallerAsync() is not { } caller)
         {
             return Unauthorized();
         }
@@ -485,8 +489,12 @@ public class FilamentsController(
 
         try
         {
-            await filamentService.SetMaterialActiveForMcp(userId.Value, id, dto.IsActive.Value, ct);
+            await filamentService.SetMaterialActiveForMcp(caller, id, dto.IsActive.Value, ct);
             return NoContent();
+        }
+        catch (McpToolException ex) when (ex.Code == "forbidden")
+        {
+            return Forbid();
         }
         catch (McpToolException ex) when (ex.Code is "not_found" or "invalid_arguments")
         {
@@ -533,14 +541,12 @@ public class FilamentsController(
     public async Task<ActionResult<FilamentStorageLocationDto>> GetFilamentStorageLocations()
     {
 
-        var currentUserId = User.GetUserId();
-
-        if (!currentUserId.HasValue)
+        if (await CallerAsync() is not { } caller)
         {
             return Unauthorized();
         }
 
-        var locations = await filamentService.GetFilamentStorageLocations(currentUserId.Value);
+        var locations = await filamentService.GetFilamentStorageLocations(caller.ActiveWorkspaceId);
 
         return new FilamentStorageLocationDto { StorageLocations = locations };
     }
@@ -555,14 +561,12 @@ public class FilamentsController(
     public async Task<ActionResult<FilamentPurchaseLocationsDto>> GetFilamentPurchaseLocations()
     {
 
-        var currentUserId = User.GetUserId();
-
-        if (!currentUserId.HasValue)
+        if (await CallerAsync() is not { } caller)
         {
             return Unauthorized();
         }
 
-        var locations = await filamentService.GetFilamentPurchaseLocations(currentUserId.Value);
+        var locations = await filamentService.GetFilamentPurchaseLocations(caller.ActiveWorkspaceId);
 
         return new FilamentPurchaseLocationsDto { PurchaseLocations = locations };
     }
@@ -578,14 +582,12 @@ public class FilamentsController(
     public async Task<ActionResult<FilamentBrandsDto>> GetFilamentBrands()
     {
 
-        var currentUserId = User.GetUserId();
-
-        if (!currentUserId.HasValue)
+        if (await CallerAsync() is not { } caller)
         {
             return Unauthorized();
         }
 
-        var brands = await filamentService.GetFilamentBrands(currentUserId.Value);
+        var brands = await filamentService.GetFilamentBrands(caller.ActiveWorkspaceId);
 
         return new FilamentBrandsDto { Brands = brands };
     }
@@ -616,8 +618,7 @@ public class FilamentsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<FilamentImageDto>> PostFilamentImage(Guid id, IFormFile file)
     {
-        var userId = User.GetUserId();
-        if (!userId.HasValue) return Unauthorized();
+        if (await CallerAsync() is not { } caller) return Unauthorized();
 
         if (file is null || file.Length == 0) return BadRequest("Image file is required.");
 
@@ -627,7 +628,7 @@ public class FilamentsController(
         {
             await using var stream = file.OpenReadStream();
             var image = await filamentImageService.AddImageAsync(
-                id, stream, userId.Value, HttpContext.RequestAborted);
+                id, stream, caller, HttpContext.RequestAborted);
 
             var dto = await filamentService.HydrateImageDtoAsync(image, HttpContext.RequestAborted);
 
@@ -641,6 +642,7 @@ public class FilamentsController(
         catch (BadRequestException ex) { return BadRequest(ex.Message); }
         catch (ArgumentException ex) { return BadRequest(ex.Message); }
         catch (DoesNotExistException) { return NotFound(); }
+        catch (ForbiddenException) { return Forbid(); }
     }
 
     /// <summary>
@@ -656,17 +658,18 @@ public class FilamentsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetFilamentImage(Guid id, int imageId)
     {
-        var userId = User.GetUserId();
-        if (!userId.HasValue) return Unauthorized();
+        if (await CallerAsync() is not { } caller) return Unauthorized();
+        var workspaceIds = caller.WorkspaceIds;
 
-        // Ownership is part of the predicate, so a foreign image is indistinguishable
-        // from a missing one. The endpoint must not be an existence oracle.
+        // Membership is part of the predicate, so an image outside the caller's workspaces is
+        // indistinguishable from a missing one. The endpoint must not be an existence oracle.
         var image = await context.FilamentImages
             .AsNoTracking()
             .Include(fi => fi.File)
             .FirstOrDefaultAsync(fi => fi.FilamentId == id
                                     && fi.Id == imageId
-                                    && fi.Filament.CreatedById == userId.Value,
+                                    && fi.Filament.WorkspaceId != null
+                                    && workspaceIds.Contains(fi.Filament.WorkspaceId.Value),
                                  HttpContext.RequestAborted);
         if (image?.File?.Path is null) return NotFound();
 
@@ -685,16 +688,16 @@ public class FilamentsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteFilamentImage(Guid id, int imageId)
     {
-        var userId = User.GetUserId();
-        if (!userId.HasValue) return Unauthorized();
+        if (await CallerAsync() is not { } caller) return Unauthorized();
 
         try
         {
             await filamentImageService.DeleteImageAsync(
-                id, imageId, userId.Value, HttpContext.RequestAborted);
+                id, imageId, caller, HttpContext.RequestAborted);
             return NoContent();
         }
         catch (DoesNotExistException) { return NotFound(); }
+        catch (ForbiddenException) { return Forbid(); }
     }
 
     /// <summary>
@@ -706,17 +709,17 @@ public class FilamentsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ReorderFilamentImages(Guid id, [FromBody] List<int> orderedImageIds)
     {
-        var userId = User.GetUserId();
-        if (!userId.HasValue) return Unauthorized();
+        if (await CallerAsync() is not { } caller) return Unauthorized();
 
         try
         {
             await filamentImageService.ReorderImagesAsync(
-                id, orderedImageIds, userId.Value, HttpContext.RequestAborted);
+                id, orderedImageIds, caller, HttpContext.RequestAborted);
             return NoContent();
         }
         catch (ArgumentException ex) { return BadRequest(ex.Message); }
         catch (DoesNotExistException) { return NotFound(); }
+        catch (ForbiddenException) { return Forbid(); }
     }
 
     /// <summary>
@@ -727,16 +730,16 @@ public class FilamentsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SetDefaultFilamentImage(Guid id, int imageId)
     {
-        var userId = User.GetUserId();
-        if (!userId.HasValue) return Unauthorized();
+        if (await CallerAsync() is not { } caller) return Unauthorized();
 
         try
         {
             await filamentImageService.SetDefaultImageAsync(
-                id, imageId, userId.Value, HttpContext.RequestAborted);
+                id, imageId, caller, HttpContext.RequestAborted);
             return NoContent();
         }
         catch (DoesNotExistException) { return NotFound(); }
+        catch (ForbiddenException) { return Forbid(); }
     }
 
     /// <summary>

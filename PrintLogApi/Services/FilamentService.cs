@@ -11,6 +11,7 @@ using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.DTOs.SpoolTags;
 using PrintLogApi.Models.SortEnums;
 using PrintLogApi.SpoolTags;
+using PrintLogApi.Workspaces;
 using static PrintLogApi.Services.MeasurementUtilities;
 
 namespace PrintLogApi.Services;
@@ -21,6 +22,7 @@ public class FilamentService(
     TelemetryClient telemetry,
     ICacheVersionService cacheVersionService,
     IBlobStorageService blobStorage,
+    IWorkspaceAccess workspaceAccess,
     ILogger<FilamentService> logger) : IFilamentService
 {
     private static readonly TimeSpan SasBucket = TimeSpan.FromHours(6);
@@ -185,9 +187,9 @@ public class FilamentService(
     }
 
     private IQueryable<FilamentSummaryDto> OwnedInventoryForMcp(
-        long userId, string? material, string? color, bool includeInactive)
+        long workspaceId, string? material, string? color, bool includeInactive)
     {
-        var query = context.Filaments.AsNoTracking().Where(f => f.CreatedById == userId);
+        var query = context.Filaments.AsNoTracking().InWorkspace(workspaceId);
 
         if (!includeInactive)
         {
@@ -213,10 +215,10 @@ public class FilamentService(
     }
 
     public async Task<McpPage<MaterialInventoryItem>> GetMaterialInventoryForMcp(
-        long userId, int page, int pageSize, string? material, string? color,
+        WorkspaceCaller caller, int page, int pageSize, string? material, string? color,
         bool includeInactive, CancellationToken ct)
     {
-        var projected = OwnedInventoryForMcp(userId, material, color, includeInactive);
+        var projected = OwnedInventoryForMcp(caller.ActiveWorkspaceId, material, color, includeInactive);
 
         var totalCount = await projected.CountAsync(ct);
 
@@ -251,26 +253,28 @@ public class FilamentService(
         return new McpPage<MaterialInventoryItem>(items, page, pageSize, totalCount, totalPages);
     }
 
-    public async Task<double?> GetRemainingGramsForMcp(long userId, Guid materialId, CancellationToken ct)
+    public async Task<double?> GetRemainingGramsForMcp(WorkspaceCaller caller, Guid materialId, CancellationToken ct)
     {
         var remainingMg = await context.Filaments.AsNoTracking()
-            .Where(f => f.CreatedById == userId && f.Id == materialId)
+            .InWorkspaces(caller.WorkspaceIds)
+            .Where(f => f.Id == materialId)
             .ProjectTo<FilamentSummaryDto>(mapper.ConfigurationProvider)
             .Select(f => f.FilamentRemaining)
             .FirstOrDefaultAsync(ct);
         return McpUnits.MgToGramsOrNull(remainingMg);
     }
 
-    public async Task<MaterialDetail> GetOwnMaterialDetailForMcp(long userId, Guid materialId, CancellationToken ct)
+    public async Task<MaterialDetail> GetOwnMaterialDetailForMcp(WorkspaceCaller caller, Guid materialId, CancellationToken ct)
     {
         var material = await context.Filaments.AsNoTracking()
-            .FirstOrDefaultAsync(f => f.Id == materialId && f.CreatedById == userId, ct);
+            .InWorkspaces(caller.WorkspaceIds)
+            .FirstOrDefaultAsync(f => f.Id == materialId, ct);
         if (material == null)
         {
             throw McpToolException.NotFound("Material not found.");
         }
 
-        var remaining = await GetRemainingGramsForMcp(userId, materialId, ct);
+        var remaining = await GetRemainingGramsForMcp(caller, materialId, ct);
         return ToMaterialDetail(material, remaining);
     }
 
@@ -401,7 +405,7 @@ public class FilamentService(
     }
 
     public async Task<CreateMaterialResult> CreateMaterialForMcp(
-        long userId, MaterialAttributesInput input, string? idempotencyKey, CancellationToken ct)
+        WorkspaceCaller caller, MaterialAttributesInput input, string? idempotencyKey, CancellationToken ct)
     {
         const string toolName = "create_material";
 
@@ -447,11 +451,18 @@ public class FilamentService(
         if (idempotencyKey != null)
         {
             fingerprint = McpRequestFingerprint.ComputeCreateMaterial(input);
-            var replay = await FindIdempotentMaterial(userId, toolName, idempotencyKey, fingerprint, ct);
+            var replay = await FindIdempotentMaterial(caller, toolName, idempotencyKey, fingerprint, ct);
             if (replay != null)
             {
                 return replay;
             }
+        }
+
+        // After the replay: a retry of a create that succeeded replays even if the caller's role
+        // has changed since, the same order CreatePrinterForMcp uses.
+        if (!workspaceAccess.Can(caller, caller.ActiveWorkspaceId, WorkspaceAction.CreateSpool))
+        {
+            throw McpToolException.Forbidden("Your role in this workspace cannot add spools.");
         }
 
         var category = await RequireCategory(input.MaterialCategoryNickname, input.DiameterMm, ct);
@@ -519,13 +530,13 @@ public class FilamentService(
         Filament created;
         if (idempotencyKey == null)
         {
-            created = await AddFilament(dto, userId);
+            created = await AddFilament(dto, caller);
         }
         else
         {
             try
             {
-                created = await CreateMaterialWithIdempotencyRecord(dto, userId, idempotencyKey, fingerprint, ct);
+                created = await CreateMaterialWithIdempotencyRecord(dto, caller, idempotencyKey, fingerprint, ct);
             }
             catch (DbUpdateException)
             {
@@ -536,7 +547,7 @@ public class FilamentService(
                 // entirely (a column overflow, a constraint we don't know about) — rethrow it
                 // rather than reporting every write failure as an idempotency problem.
                 context.ChangeTracker.Clear();
-                var concurrent = await FindIdempotentMaterial(userId, toolName, idempotencyKey, fingerprint, ct);
+                var concurrent = await FindIdempotentMaterial(caller, toolName, idempotencyKey, fingerprint, ct);
                 if (concurrent != null)
                 {
                     return concurrent;
@@ -545,8 +556,8 @@ public class FilamentService(
             }
         }
 
-        cacheVersionService.InvalidateUserCache(userId);
-        var remaining = await GetRemainingGramsForMcp(userId, created.Id, ct);
+        cacheVersionService.InvalidateResourceCaches(caller.UserId, created.WorkspaceId);
+        var remaining = await GetRemainingGramsForMcp(caller, created.Id, ct);
         return new CreateMaterialResult(ToMaterialDetail(created, remaining), WasReplayed: false);
     }
 
@@ -556,7 +567,7 @@ public class FilamentService(
     /// failure (not), because only it knows the key and fingerprint to look the winner up with.
     /// </summary>
     private async Task<Filament> CreateMaterialWithIdempotencyRecord(
-        AddFilamentDto dto, long userId, string key, string? fingerprint, CancellationToken ct)
+        AddFilamentDto dto, WorkspaceCaller caller, string key, string? fingerprint, CancellationToken ct)
     {
         // SqlServerRetryingExecutionStrategy forbids user-initiated transactions unless they
         // run inside an execution strategy, so the whole tx is the retriable unit.
@@ -565,10 +576,10 @@ public class FilamentService(
         await strategy.ExecuteAsync(async () =>
         {
             using var tx = await context.Database.BeginTransactionAsync(ct);
-            created = await AddFilament(dto, userId);
+            created = await AddFilament(dto, caller);
 
             context.McpIdempotencyRecords.Add(
-                McpIdempotencyRecordFactory.ForMaterial(userId, key, fingerprint, created.Id));
+                McpIdempotencyRecordFactory.ForMaterial(caller.UserId, key, fingerprint, created.Id));
             await context.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         });
@@ -578,10 +589,10 @@ public class FilamentService(
     }
 
     private async Task<CreateMaterialResult?> FindIdempotentMaterial(
-        long userId, string toolName, string key, string? fingerprint, CancellationToken ct)
+        WorkspaceCaller caller, string toolName, string key, string? fingerprint, CancellationToken ct)
     {
         var record = await context.McpIdempotencyRecords.AsNoTracking()
-            .FirstOrDefaultAsync(r => r.UserId == userId && r.ToolName == toolName && r.IdempotencyKey == key, ct);
+            .FirstOrDefaultAsync(r => r.UserId == caller.UserId && r.ToolName == toolName && r.IdempotencyKey == key, ct);
         if (record == null)
         {
             return null;
@@ -598,14 +609,15 @@ public class FilamentService(
         var materialId = record.CreatedFilamentId;
         var material = materialId.HasValue
             ? await context.Filaments.AsNoTracking()
-                .FirstOrDefaultAsync(f => f.Id == materialId.Value && f.CreatedById == userId, ct)
+                .InWorkspaces(caller.WorkspaceIds)
+                .FirstOrDefaultAsync(f => f.Id == materialId.Value, ct)
             : null;
         if (material == null)
         {
             throw McpToolException.NotFound("The prior result for this idempotency key no longer exists.");
         }
 
-        var remaining = await GetRemainingGramsForMcp(userId, material.Id, ct);
+        var remaining = await GetRemainingGramsForMcp(caller, material.Id, ct);
         return new CreateMaterialResult(ToMaterialDetail(material, remaining), WasReplayed: true);
     }
 
@@ -649,7 +661,7 @@ public class FilamentService(
     }
 
     public async Task<MaterialDetail> UpdateOwnMaterialForMcp(
-        long userId, Guid materialId, MaterialAttributesInput input, ISet<string> clear, CancellationToken ct)
+        WorkspaceCaller caller, Guid materialId, MaterialAttributesInput input, ISet<string> clear, CancellationToken ct)
     {
         clear ??= new HashSet<string>();
 
@@ -670,15 +682,18 @@ public class FilamentService(
         var material = await context.Filaments
             .Include(f => f.MaterialCategory)
             .Include(f => f.FilamentAdjustments)
-            .FirstOrDefaultAsync(f => f.Id == materialId && f.CreatedById == userId, ct);
+            .InWorkspaces(caller.WorkspaceIds)
+            .FirstOrDefaultAsync(f => f.Id == materialId, ct);
         if (material == null)
         {
             throw McpToolException.NotFound("Material not found.");
         }
 
+        RequireSpoolPermission(caller, material, WorkspaceAction.EditSpool);
+
         try
         {
-            await ApplyMaterialPatch(material, input, clear, userId, ct);
+            await ApplyMaterialPatch(material, input, clear, caller.UserId, ct);
         }
         catch (McpToolException)
         {
@@ -690,10 +705,22 @@ public class FilamentService(
             throw;
         }
 
-        cacheVersionService.InvalidateUserCache(userId);
+        cacheVersionService.InvalidateResourceCaches(caller.UserId, material.WorkspaceId);
 
-        var remaining = await GetRemainingGramsForMcp(userId, material.Id, ct);
+        var remaining = await GetRemainingGramsForMcp(caller, material.Id, ct);
         return ToMaterialDetail(material, remaining);
+    }
+
+    /// <summary>
+    /// A spool the caller can see (it was loaded through <see cref="WorkspaceScoping.InWorkspaces"/>)
+    /// but whose workspace role does not allow <paramref name="action"/>.
+    /// </summary>
+    private void RequireSpoolPermission(WorkspaceCaller caller, Filament material, WorkspaceAction action)
+    {
+        if (!workspaceAccess.Can(caller, material.WorkspaceId, action))
+        {
+            throw McpToolException.Forbidden("Your role in this workspace cannot change this spool.");
+        }
     }
 
     /// <summary>
@@ -941,7 +968,7 @@ public class FilamentService(
     }
 
     public async Task<MaterialWriteResult> AdjustMaterialRemainingForMcp(
-        long userId, Guid materialId, McpMeasurementSource source, double delta, string? notes,
+        WorkspaceCaller caller, Guid materialId, McpMeasurementSource source, double delta, string? notes,
         CancellationToken ct)
     {
         McpWriteValidation.RequireFiniteAmount(delta);
@@ -952,11 +979,14 @@ public class FilamentService(
 
         var material = await context.Filaments
             .Include(f => f.MaterialCategory)
-            .FirstOrDefaultAsync(f => f.Id == materialId && f.CreatedById == userId, ct);
+            .InWorkspaces(caller.WorkspaceIds)
+            .FirstOrDefaultAsync(f => f.Id == materialId, ct);
         if (material == null)
         {
             throw McpToolException.NotFound("Material not found.");
         }
+
+        RequireSpoolPermission(caller, material, WorkspaceAction.UseSpool);
 
         // An untracked spool has no remaining amount (it is null on every surface, #230), so there
         // is nothing for a delta to correct and no floor or ceiling to check it against.
@@ -984,8 +1014,8 @@ public class FilamentService(
             FilamentId = materialId,
             Source = (FilamentAdjustment.SourceMeasurement)(int)source,
             Notes = notes,
-            CreatedById = userId,
-            UpdatedById = userId,
+            CreatedById = caller.UserId,
+            UpdatedById = caller.UserId,
         };
         switch (source)
         {
@@ -1003,7 +1033,7 @@ public class FilamentService(
 
         var deltaGrams = McpUnits.MgToGrams(adjustment.AmountMg);
         // Tracked (checked above), so remaining has a value.
-        var beforeGrams = (await GetRemainingGramsForMcp(userId, materialId, ct))!.Value;
+        var beforeGrams = (await GetRemainingGramsForMcp(caller, materialId, ct))!.Value;
         var afterGrams = Math.Round(beforeGrams + deltaGrams, 3, MidpointRounding.AwayFromZero);
         var capacityGrams = McpUnits.MgToGrams(material.InitialNominalWeightMg);
 
@@ -1018,26 +1048,29 @@ public class FilamentService(
 
         context.FilamentAdjustments.Add(adjustment);
         await context.SaveChangesAsync(ct);
-        cacheVersionService.InvalidateUserCache(userId);
+        cacheVersionService.InvalidateResourceCaches(caller.UserId, material.WorkspaceId);
 
         return new MaterialWriteResult(materialId, beforeGrams, afterGrams);
     }
 
-    public async Task<MaterialInventoryItem> SetMaterialActiveForMcp(long userId, Guid materialId, bool isActive, CancellationToken ct)
+    public async Task<MaterialInventoryItem> SetMaterialActiveForMcp(WorkspaceCaller caller, Guid materialId, bool isActive, CancellationToken ct)
     {
         var material = await context.Filaments
-            .FirstOrDefaultAsync(f => f.Id == materialId && f.CreatedById == userId, ct);
+            .InWorkspaces(caller.WorkspaceIds)
+            .FirstOrDefaultAsync(f => f.Id == materialId, ct);
         if (material == null)
         {
             throw McpToolException.NotFound("Material not found.");
         }
 
-        material.IsActive = isActive;
-        material.UpdatedById = userId;
-        await context.SaveChangesAsync(ct);
-        cacheVersionService.InvalidateUserCache(userId);
+        RequireSpoolPermission(caller, material, WorkspaceAction.EditSpool);
 
-        var remaining = await GetRemainingGramsForMcp(userId, material.Id, ct);
+        material.IsActive = isActive;
+        material.UpdatedById = caller.UserId;
+        await context.SaveChangesAsync(ct);
+        cacheVersionService.InvalidateResourceCaches(caller.UserId, material.WorkspaceId);
+
+        var remaining = await GetRemainingGramsForMcp(caller, material.Id, ct);
         return new MaterialInventoryItem(
             material.Id, material.DisplayName!, material.Brand, material.MaterialType!, material.ColorName,
             remaining, material.IsActive, material.StorageLocation, material.DiameterMm);
@@ -1060,14 +1093,14 @@ public class FilamentService(
     public const int MaxCandidates = 1000;
 
     public async Task<FindMaterialResult> FindMaterialForMcp(
-        long userId, string? material, string? color, double? requiredGrams, CancellationToken ct)
+        WorkspaceCaller caller, string? material, string? color, double? requiredGrams, CancellationToken ct)
     {
         // Untracked spools are left out (#230): their remaining is null, and counting one as 0 or
         // as anything else would make an availability answer up. Filtered on the column, not on
         // the projected FilamentRemaining, so SQL Server does not evaluate the correlated usage
         // sums in the WHERE as well as the SELECT. The two agree: remaining is null exactly when
         // InitialNominalWeightMg is.
-        var projected = OwnedInventoryForMcp(userId, material, color, includeInactive: false)
+        var projected = OwnedInventoryForMcp(caller.ActiveWorkspaceId, material, color, includeInactive: false)
             .Where(f => f.InitialNominalWeightMg != null);
 
         // Order by remaining weight so that if the candidate set is truncated, the spools most
@@ -1171,8 +1204,8 @@ public class FilamentService(
             combination);
     }
 
-    public async Task<PagedList<FilamentSummaryDto>> GetFilamentSummaryForUser(
-        long userId,
+    public async Task<PagedList<FilamentSummaryDto>> GetFilamentSummaryInWorkspace(
+        long workspaceId,
         SortDirection sortDirection,
         FilamentSummarySortColumn sortColumn,
         int pageNumber,
@@ -1198,7 +1231,7 @@ public class FilamentService(
 
         var filament = context.Filaments
             .Include(f => f.MaterialCategory)
-            .Where(f => f.CreatedById == userId);
+            .InWorkspace(workspaceId);
 
         // Filter out unloaded-filaments if requested.
         if (showLoadedFilamentOnly.HasValue && showLoadedFilamentOnly.Value == true)
@@ -1357,8 +1390,9 @@ public class FilamentService(
         return await context.Filaments
                 .Where(f => f.Id == id)
                 .Include(f => f.FilamentAdjustments)
-                // Print and its Printer: which usage rows count is decided by who owns them
-                // (SpoolOwnership.UsageRowCounts), for the remaining figure and for DeleteFilament.
+                // Print and its Printer: which usage rows count is decided by the printer's
+                // workspace (SpoolOwnership.UsageRowCounts), for the remaining figure and for
+                // DeleteFilament.
                 .Include(f => f.PrintFilaments!)
                     .ThenInclude(pf => pf.Print)
                         .ThenInclude(p => p.Printer)
@@ -1380,34 +1414,35 @@ public class FilamentService(
         return filamentId.HasValue ? await GetFilamentById(filamentId.Value) : null;
     }
 
-    public async Task<Filament?> GetFilamentBySpoolNumber(long userId, int spoolNumber, CancellationToken ct = default)
+    public async Task<Filament?> GetFilamentBySpoolNumber(long workspaceId, int spoolNumber, CancellationToken ct = default)
     {
-        await NumberUnnumberedSpoolsAsync(userId, ct);
+        await NumberUnnumberedSpoolsAsync(workspaceId, ct);
 
         var filamentId = await context.Filaments
-            .Where(f => f.CreatedById == userId && f.SpoolNumber == spoolNumber)
+            .Where(f => f.WorkspaceId == workspaceId && f.SpoolNumber == spoolNumber)
             .Select(f => (Guid?)f.Id)
             .SingleOrDefaultAsync(ct);
 
         return filamentId.HasValue ? await GetFilamentById(filamentId.Value) : null;
     }
 
-    public async Task NumberUnnumberedSpoolsAsync(long userId, CancellationToken ct = default)
+    public async Task NumberUnnumberedSpoolsAsync(long workspaceId, CancellationToken ct = default)
     {
         // Only a spool the previous app version created while the #174 migration ran can be
         // unnumbered, so this normally finds nothing. It is still not cheap: the only SpoolNumber
-        // index is filtered IS NOT NULL, so IS NULL walks every filament the user owns through
-        // IX_Filaments_CreatedById. Keep it off hot paths (#195).
+        // index is filtered IS NOT NULL, so IS NULL walks every filament in the workspace through
+        // IX_Filaments_WorkspaceId. Keep it off hot paths (#195).
         var unnumbered = await context.Filaments
-            .Where(f => f.CreatedById == userId && f.SpoolNumber == null)
+            .Where(f => f.WorkspaceId == workspaceId && f.SpoolNumber == null)
             .OrderBy(f => f.CreatedDate).ThenBy(f => f.Id)
-            .Select(f => f.Id)
+            .Select(f => new { f.Id, f.CreatedById })
             .ToListAsync(ct);
 
         var numbered = 0;
-        foreach (var id in unnumbered)
+        foreach (var spool in unnumbered)
         {
-            var number = await ReserveSpoolNumberAsync(userId, ct);
+            var id = spool.Id;
+            var number = await ReserveSpoolNumberAsync(workspaceId, spool.CreatedById, ct);
 
             // Conditional, so two lookups racing to number the same spool cannot both win and
             // the second overwrite the first; the loser's reserved number becomes a gap.
@@ -1422,47 +1457,118 @@ public class FilamentService(
         // nothing, and a bump on every call would flush the user's caches for no change.
         if (numbered > 0)
         {
-            cacheVersionService.InvalidateUserCache(userId);
+            foreach (var creator in unnumbered.Select(s => s.CreatedById).Distinct())
+            {
+                cacheVersionService.InvalidateUserCache(creator);
+            }
+
+            cacheVersionService.InvalidateWorkspaceCache(workspaceId);
         }
     }
 
     /// <summary>
-    /// Takes the owner's next spool number (#174) by bumping <see cref="User.LastSpoolNumber"/>
-    /// and reading the new value back in the same statement.
+    /// Takes the workspace's next spool number (#174, per workspace since workspaces). The counter
+    /// is bumped and read back in one statement, so two simultaneous creates always get different
+    /// numbers with no retry loop and no explicit transaction (<c>CreateMaterialForMcp</c> already
+    /// holds one around this call, and a nested <c>BeginTransaction</c> would throw).
     ///
-    /// <para><b>One statement is what makes it safe under concurrency.</b> The increment and the
-    /// read cannot interleave with another caller's, on SQL Server (the row's update lock is held
-    /// for the statement, and for the enclosing transaction if there is one) and on SQLite (one
-    /// writer at a time) alike, so two simultaneous creates for one user always get different
-    /// numbers with no retry loop and no explicit transaction. That matters because
-    /// <c>CreateMaterialForMcp</c> already holds one around this call, and a nested
-    /// <c>BeginTransaction</c> would throw.</para>
+    /// <para><b>A personal workspace reserves on its owner's <see cref="User.LastSpoolNumber"/>
+    /// first.</b> The release before workspaces (during a deploy, or after a rollback) numbers
+    /// spools with one atomic increment of that counter, and its spools have no WorkspaceId yet,
+    /// so the unique <c>(WorkspaceId, SpoolNumber)</c> index cannot catch a duplicate. Bumping the
+    /// same row puts both releases behind the same row lock, so neither can take a number the
+    /// other already took. The bump starts from the larger of the two counters, then the
+    /// workspace's counter is raised to the number taken (conditionally, so concurrent creates
+    /// never wind it back). A crash between the two statements leaves the workspace's counter
+    /// behind, which the next reservation's larger-of-the-two corrects. Kind 0 is
+    /// <see cref="WorkspaceKind.Personal"/>.</para>
+    ///
+    /// <para><b>A shared workspace</b> bumps its own counter, then raises
+    /// <paramref name="legacyUserId"/>'s (the spool's creator's) counter to at least that number,
+    /// so a rolled-back release, which numbers per user, does not reissue it.</para>
     ///
     /// <para>The high-water mark, not <c>max + 1</c>: spools are hard-deleted, so <c>max + 1</c>
-    /// would hand the deleted spool's number to the next one. The unique
-    /// <c>(CreatedById, SpoolNumber)</c> index backs this up rather than being the mechanism.</para>
+    /// would hand the deleted spool's number to the next one. The unique index backs this up
+    /// rather than being the mechanism.</para>
     ///
     /// <para>Raw SQL because EF has no translation for an update that returns a value. The two
     /// dialects differ only in where the returned column goes: <c>OUTPUT</c> on SQL Server,
     /// <c>RETURNING</c> on SQLite (3.35+), which the integration suite runs on. The column is
-    /// aliased <c>Value</c>, which is what <c>SqlQuery&lt;int&gt;</c> reads.</para>
+    /// aliased <c>Value</c>, which is what <c>SqlQuery&lt;int&gt;</c> reads. The user counter and
+    /// this two-path reservation go in the cleanup migration (spec section 12).</para>
     /// </summary>
-    private async Task<int> ReserveSpoolNumberAsync(long userId, CancellationToken ct = default)
+    private async Task<int> ReserveSpoolNumberAsync(long workspaceId, long legacyUserId, CancellationToken ct = default)
     {
-        var query = context.Database.IsSqlServer()
-            ? context.Database.SqlQuery<int>(
-                $"UPDATE [Users] SET [LastSpoolNumber] = [LastSpoolNumber] + 1 OUTPUT INSERTED.[LastSpoolNumber] AS [Value] WHERE [Id] = {userId}")
-            : context.Database.SqlQuery<int>(
-                $"UPDATE \"Users\" SET \"LastSpoolNumber\" = \"LastSpoolNumber\" + 1 WHERE \"Id\" = {userId} RETURNING \"LastSpoolNumber\" AS \"Value\"");
+        var sqlServer = context.Database.IsSqlServer();
 
-        // AsAsyncEnumerable rather than a LINQ operator: anything composed on top would make EF
-        // wrap the statement in a SELECT, which an UPDATE cannot sit inside.
-        await foreach (var number in query.AsAsyncEnumerable().WithCancellation(ct))
+        var personal = await SingleValueAsync(sqlServer
+            ? context.Database.SqlQuery<int>(
+                $"""
+                UPDATE [Users] SET [LastSpoolNumber] = 1 + CASE
+                    WHEN (SELECT [w].[LastSpoolNumber] FROM [Workspaces] AS [w] WHERE [w].[Id] = {workspaceId}) > [LastSpoolNumber]
+                    THEN (SELECT [w].[LastSpoolNumber] FROM [Workspaces] AS [w] WHERE [w].[Id] = {workspaceId})
+                    ELSE [LastSpoolNumber] END
+                OUTPUT INSERTED.[LastSpoolNumber] AS [Value]
+                WHERE [Id] = (SELECT [w].[CreatedById] FROM [Workspaces] AS [w] WHERE [w].[Id] = {workspaceId} AND [w].[Kind] = 0)
+                """)
+            : context.Database.SqlQuery<int>(
+                $"""
+                UPDATE "Users" SET "LastSpoolNumber" = 1 + CASE
+                    WHEN (SELECT "w"."LastSpoolNumber" FROM "Workspaces" AS "w" WHERE "w"."Id" = {workspaceId}) > "LastSpoolNumber"
+                    THEN (SELECT "w"."LastSpoolNumber" FROM "Workspaces" AS "w" WHERE "w"."Id" = {workspaceId})
+                    ELSE "LastSpoolNumber" END
+                WHERE "Id" = (SELECT "w"."CreatedById" FROM "Workspaces" AS "w" WHERE "w"."Id" = {workspaceId} AND "w"."Kind" = 0)
+                RETURNING "LastSpoolNumber" AS "Value"
+                """), ct);
+
+        if (personal is { } taken)
         {
-            return number;
+            await context.Workspaces
+                .Where(w => w.Id == workspaceId && w.LastSpoolNumber < taken)
+                .ExecuteUpdateAsync(s => s.SetProperty(w => w.LastSpoolNumber, taken), ct);
+            return taken;
         }
 
-        throw new InvalidOperationException($"User {userId} does not exist, so no spool number can be reserved.");
+        var shared = await SingleValueAsync(sqlServer
+            ? context.Database.SqlQuery<int>(
+                $"""
+                UPDATE [Workspaces] SET [LastSpoolNumber] = [LastSpoolNumber] + 1
+                OUTPUT INSERTED.[LastSpoolNumber] AS [Value]
+                WHERE [Id] = {workspaceId}
+                """)
+            : context.Database.SqlQuery<int>(
+                $"""
+                UPDATE "Workspaces" SET "LastSpoolNumber" = "LastSpoolNumber" + 1
+                WHERE "Id" = {workspaceId}
+                RETURNING "LastSpoolNumber" AS "Value"
+                """), ct);
+
+        if (shared is not { } value)
+        {
+            throw new InvalidOperationException($"Workspace {workspaceId} does not exist, so no spool number can be reserved.");
+        }
+
+        await context.Users
+            .Where(u => u.Id == legacyUserId && u.LastSpoolNumber < value)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.LastSpoolNumber, value), ct);
+
+        return value;
+    }
+
+    /// <summary>
+    /// Runs an UPDATE that returns one column and reads it. AsAsyncEnumerable rather than a LINQ
+    /// operator: anything composed on top would make EF wrap the statement in a SELECT, which an
+    /// UPDATE cannot sit inside.
+    /// </summary>
+    private static async Task<int?> SingleValueAsync(IQueryable<int> update, CancellationToken ct)
+    {
+        int? value = null;
+        await foreach (var number in update.AsAsyncEnumerable().WithCancellation(ct))
+        {
+            value = number;
+        }
+
+        return value;
     }
 
     private const int MaxTagReadingsPerRequest = 10;
@@ -1666,10 +1772,19 @@ public class FilamentService(
     /// Add Filament
     /// </summary>
     /// <param name="filament">The filament to add</param>
-    /// <param name="userId">The user adding the filament</param>
+    /// <param name="caller">The user adding the filament; it goes into their active workspace.</param>
     /// <returns></returns>
-    public async Task<Filament> AddFilament(AddFilamentDto filament, long userId)
+    /// <exception cref="ForbiddenException">The caller's role there cannot create spools.</exception>
+    public async Task<Filament> AddFilament(AddFilamentDto filament, WorkspaceCaller caller)
     {
+        if (!workspaceAccess.Can(caller, caller.ActiveWorkspaceId, WorkspaceAction.CreateSpool))
+        {
+            throw new ForbiddenException();
+        }
+
+        var userId = caller.UserId;
+        var workspaceId = caller.ActiveWorkspaceId;
+
         // Before anything else, so an invalid or taken tag rejects the whole create (#147).
         var tagUids = NormalizeTagUids(filament.TagUids ?? []);
         ThrowIfTooManyTagReadings(filament.TagReadings);
@@ -1725,6 +1840,7 @@ public class FilamentService(
 
         newFilament.CreatedById = userId;
         newFilament.UpdatedById = userId;
+        newFilament.WorkspaceId = workspaceId;
 
         ReplaceTags(newFilament, tagUids);
         var readTags = ApplyTagReadings(newFilament, tagUids, filament.TagReadings);
@@ -1735,16 +1851,16 @@ public class FilamentService(
 
         // Reserved before the insert, so a create that then fails (a tag conflict) leaves a gap
         // rather than a number someone else could be given later. Gaps are harmless; reuse is not.
-        newFilament.SpoolNumber = await ReserveSpoolNumberAsync(userId);
+        newFilament.SpoolNumber = await ReserveSpoolNumberAsync(workspaceId, userId);
 
         context.Filaments.Add(newFilament);
         await SaveTaggedFilamentChanges(newFilament, tagUids);
 
         var filamentId = newFilament.Id;
 
-        // Every cached view of the user's inventory is stale now, the Spoolman one (#177)
-        // included. The MCP paths that call this invalidate again afterwards; that is harmless.
-        cacheVersionService.InvalidateUserCache(userId);
+        // Every cached view of the inventory is stale now, the Spoolman one (#177) included. The
+        // MCP paths that call this invalidate again afterwards; that is harmless.
+        cacheVersionService.InvalidateResourceCaches(userId, workspaceId);
 
         telemetry.TrackEvent("FilamentAdd");
 
@@ -2052,7 +2168,8 @@ public class FilamentService(
 
         if (tagUids is not null)
         {
-            // The owner, not the caller: the controller has already checked they are the same.
+            // The spool's creator, not the caller: tags stay unique per creator in Phase 0, and an
+            // Admin editing a Member's spool edits that Member's tags.
             await ThrowIfTagsHeldElsewhere(existingFilament.CreatedById, existingFilament.Id, tagUids);
         }
 
@@ -2135,17 +2252,21 @@ public class FilamentService(
             }
         }
 
-        cacheVersionService.InvalidateUserCache(updatedFilament.CreatedById);
+        cacheVersionService.InvalidateResourceCaches(userId, updatedFilament.WorkspaceId);
+        if (updatedFilament.CreatedById != userId)
+        {
+            cacheVersionService.InvalidateUserCache(updatedFilament.CreatedById);
+        }
 
         telemetry.TrackEvent("FilamentEdit");
 
         return updatedFilament;
     }
 
-    public async Task<string[]> GetFilamentStorageLocations(long userId)
+    public async Task<string[]> GetFilamentStorageLocations(long workspaceId)
     {
         return await context.Filaments
-            .Where(f => f.CreatedById == userId)
+            .InWorkspace(workspaceId)
             .Where(f => f.StorageLocation != null && f.StorageLocation != "")
             .Select(f => f.StorageLocation!)
             .Distinct()
@@ -2153,10 +2274,10 @@ public class FilamentService(
             .ToArrayAsync();
     }
 
-    public async Task<string[]> GetFilamentPurchaseLocations(long userId)
+    public async Task<string[]> GetFilamentPurchaseLocations(long workspaceId)
     {
         return await context.Filaments
-            .Where(f => f.CreatedById == userId)
+            .InWorkspace(workspaceId)
             .Where(f => f.PurchaseLocation != null && f.PurchaseLocation != "")
             .Select(f => f.PurchaseLocation!)
             .Distinct()
@@ -2164,10 +2285,10 @@ public class FilamentService(
             .ToArrayAsync();
     }
 
-    public async Task<string[]> GetFilamentBrands(long userId)
+    public async Task<string[]> GetFilamentBrands(long workspaceId)
     {
         return await context.Filaments
-            .Where(f => f.CreatedById == userId)
+            .InWorkspace(workspaceId)
             .Where(f => f.Brand != null && f.Brand != "")
             .Select(f => f.Brand!)
             .Distinct()
@@ -2175,27 +2296,25 @@ public class FilamentService(
             .ToArrayAsync();
     }
 
-    public async Task<bool> CanUserAccessFilament(long userId, Guid filamentId)
-    {
-        var filament = await GetFilamentById(filamentId);
-        if (filament == null)
-        {
-            return false;
-        }
+    public Task<bool> CanUseFilament(WorkspaceCaller caller, long? workspaceId, Guid filamentId) =>
+        CanUseAllFilaments(caller, workspaceId, [filamentId]);
 
-        // Only the user that created the filament can access it.
-        return filament.CreatedById == userId;
-    }
-
-    public async Task<bool> CanUserAccessAllFilaments(long userId, IEnumerable<Guid> filamentIds)
+    public async Task<bool> CanUseAllFilaments(WorkspaceCaller caller, long? workspaceId, IReadOnlyCollection<Guid> filamentIds)
     {
         var ids = filamentIds.Distinct().ToList();
         if (ids.Count == 0) return true;
 
-        var accessibleCount = await context.Filaments
-            .CountAsync(f => ids.Contains(f.Id) && f.CreatedById == userId);
+        // A spool links to a print or a printer only inside its own workspace (spec section 4), and
+        // only for a caller whose role there may use spools.
+        if (!workspaceAccess.Can(caller, workspaceId, WorkspaceAction.UseSpool))
+        {
+            return false;
+        }
 
-        return accessibleCount == ids.Count;
+        var inWorkspace = await context.Filaments
+            .CountAsync(f => ids.Contains(f.Id) && f.WorkspaceId == workspaceId);
+
+        return inWorkspace == ids.Count;
     }
 
     /// <summary>
@@ -2211,9 +2330,10 @@ public class FilamentService(
             return;
         }
 
-        // Check if any filament is being used. A usage row on another user's print does not count
-        // (SpoolOwnership.UsageRowCounts): its owner could neither see nor remove it, so it would
-        // keep the spool forever. It is detached instead and keeps its amount, with no spool.
+        // Check if any filament is being used. A usage row on a print in another workspace does not
+        // count (SpoolOwnership.UsageRowCounts): nobody who can see the spool can see or remove that
+        // print, so it would keep the spool forever. It is detached instead and keeps its amount,
+        // with no spool.
         if (filament.PrintFilaments!.Any(SpoolOwnership.Counts))
         {
             throw new FilamentIsInUseException();
@@ -2259,7 +2379,7 @@ public class FilamentService(
         foreach (var name in blobNames)
             await blobStorage.DeleteBlobAsync(BlobContainers.FilamentImages, name);
 
-        cacheVersionService.InvalidateUserCache(filament.CreatedById);
+        cacheVersionService.InvalidateResourceCaches(filament.CreatedById, filament.WorkspaceId);
 
         telemetry.TrackEvent("FilamentDelete");
 

@@ -214,6 +214,73 @@ public class PersonalWorkspaceTests(CustomWebApplicationFactory factory) : IClas
     }
 
     [Fact]
+    public async Task CatchUp_AFailingTable_StillFillsTheOthers()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+        var (user, printerId, filamentId, projectId) = await SeedRowsWithoutWorkspaceAsync(db);
+
+        // Two of the user's spools carry the same number, so filling the Filaments table violates
+        // the (WorkspaceId, SpoolNumber) index. The tables after it must still be filled.
+        var twin = NewSpool(user.Id);
+        db.Filaments.Add(twin);
+        await db.SaveChangesAsync(Ct);
+        await db.Filaments.Where(f => f.Id == filamentId || f.Id == twin.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.WorkspaceId, (long?)null).SetProperty(f => f.SpoolNumber, 7), Ct);
+        await db.Memberships.Where(m => m.UserId == user.Id).ExecuteDeleteAsync(Ct);
+        await db.Workspaces.Where(w => w.CreatedById == user.Id).ExecuteDeleteAsync(Ct);
+        db.ChangeTracker.Clear();
+
+        try
+        {
+            var result = await NewCatchUp().RunOnceAsync(Ct);
+
+            // What is still unassigned is reported, so a stuck table shows up in telemetry.
+            Assert.True(result.Unassigned >= 2, $"Unassigned: {result.Unassigned}");
+            var workspace = await db.Workspaces.AsNoTracking().SingleAsync(w => w.CreatedById == user.Id, Ct);
+            Assert.Equal(workspace.Id, await db.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).SingleAsync(Ct));
+            Assert.Equal(workspace.Id, await db.Projects.Where(p => p.Id == projectId).Select(p => p.WorkspaceId).SingleAsync(Ct));
+            Assert.Null(await db.Filaments.Where(f => f.Id == filamentId).Select(f => f.WorkspaceId).SingleAsync(Ct));
+        }
+        finally
+        {
+            // The Filaments statement covers every user's rows, so the collision would fail it in
+            // the other catch-up tests on this database too.
+            await db.Filaments.Where(f => f.Id == twin.Id).ExecuteDeleteAsync(Ct);
+        }
+    }
+
+    [Fact]
+    public async Task CatchUp_ASpoolWhoseNumberIsTakenInItsWorkspace_IsFilledWithoutTheNumber()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+        var (other, _, othersFilamentId, _) = await SeedRowsWithoutWorkspaceAsync(db);
+
+        // The previous release wrote spool 6 with no workspace while this release's spool 6 was
+        // already in the personal workspace. Filling it as is would violate the
+        // (WorkspaceId, SpoolNumber) index and fail every user's spools with it.
+        var user = await NewUserAsync(db);
+        var kept = NewSpool(user.Id);
+        var late = NewSpool(user.Id);
+        db.Filaments.AddRange(kept, late);
+        await db.SaveChangesAsync(Ct);
+        await db.Filaments.Where(f => f.Id == late.Id).ExecuteUpdateAsync(s => s.SetProperty(f => f.WorkspaceId, (long?)null), Ct);
+        await db.Filaments.Where(f => f.Id == kept.Id || f.Id == late.Id).ExecuteUpdateAsync(s => s.SetProperty(f => f.SpoolNumber, 6), Ct);
+        var personal = await PersonalWorkspaces.FindAsync(db, user.Id, Ct);
+        db.ChangeTracker.Clear();
+
+        await NewCatchUp().RunOnceAsync(Ct);
+
+        var filled = await db.Filaments.AsNoTracking().SingleAsync(f => f.Id == late.Id, Ct);
+        Assert.Equal(personal, filled.WorkspaceId);
+        Assert.Null(filled.SpoolNumber);
+        Assert.Equal(6, await db.Filaments.Where(f => f.Id == kept.Id).Select(f => f.SpoolNumber).SingleAsync(Ct));
+        var othersWorkspace = await PersonalWorkspaces.FindAsync(db, other.Id, Ct);
+        Assert.Equal(othersWorkspace, await db.Filaments.Where(f => f.Id == othersFilamentId).Select(f => f.WorkspaceId).SingleAsync(Ct));
+    }
+
+    [Fact]
     public async Task CatchUp_IsIdempotent()
     {
         using var scope = _factory.Services.CreateScope();
@@ -225,7 +292,7 @@ public class PersonalWorkspaceTests(CustomWebApplicationFactory factory) : IClas
         var afterFirst = await db.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).SingleAsync(Ct);
         var second = await catchUp.RunOnceAsync(Ct);
 
-        Assert.Equal(new WorkspaceCatchUpResult(0, 0), second);
+        Assert.Equal((0, 0), (second.Workspaces, second.Rows));
         Assert.Equal(1, await db.Workspaces.CountAsync(w => w.CreatedById == user.Id, Ct));
         Assert.Equal(afterFirst, await db.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).SingleAsync(Ct));
     }

@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.PrinterMaintenance;
 using PrintLogApi.Services;
@@ -47,7 +48,7 @@ public class MaintenanceCacheInvalidationTests : IClassFixture<Mcp.McpDataWebApp
                     Description = "Cache invalidation probe",
                     PriceValue = "12.34",
                 },
-                Mcp.McpTestData.MetricsUserId);
+                TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId));
             Assert.NotEqual(beforeCreate, Version());
 
             // UPDATE
@@ -64,7 +65,7 @@ public class MaintenanceCacheInvalidationTests : IClassFixture<Mcp.McpDataWebApp
                     Description = "Cache invalidation probe (edited)",
                     PriceValue = "23.45",
                 },
-                Mcp.McpTestData.MetricsUserId);
+                TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId));
             Assert.NotEqual(beforeUpdate, Version());
 
             // DELETE

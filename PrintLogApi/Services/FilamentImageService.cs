@@ -2,6 +2,7 @@
 using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
 using PrintLogApi.Services.PlanLimits;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
@@ -10,16 +11,35 @@ public class FilamentImageService(
     IBlobStorageService blobStorage,
     IImageProcessingService imageProcessing,
     IMediaStorageQuotaService quota,
-    IPlanLimits planLimits) : IFilamentImageService
+    IPlanLimits planLimits,
+    IWorkspaceAccess workspaceAccess) : IFilamentImageService
 {
-    public async Task<FilamentImage> AddImageAsync(
-        Guid filamentId, Stream content, long userId, CancellationToken ct = default)
+    /// <summary>
+    /// The spool, when it is in one of the caller's workspaces (else <see cref="DoesNotExistException"/>,
+    /// as today for another user's spool) and their role there may edit spools (else
+    /// <see cref="ForbiddenException"/>).
+    /// </summary>
+    private async Task<(long? WorkspaceId, long CreatedById)> RequireEditableSpoolAsync(
+        Guid filamentId, WorkspaceCaller caller, CancellationToken ct)
     {
         var filament = await context.Filaments
-                .Where(f => f.Id == filamentId && f.CreatedById == userId)
+                .InWorkspaces(caller.WorkspaceIds)
+                .Where(f => f.Id == filamentId)
                 .Select(f => new { f.WorkspaceId, f.CreatedById })
                 .FirstOrDefaultAsync(ct)
             ?? throw new DoesNotExistException();
+
+        if (!workspaceAccess.Can(caller, filament.WorkspaceId, WorkspaceAction.EditSpool))
+            throw new ForbiddenException("Your role in this workspace cannot change spool images.");
+
+        return (filament.WorkspaceId, filament.CreatedById);
+    }
+
+    public async Task<FilamentImage> AddImageAsync(
+        Guid filamentId, Stream content, WorkspaceCaller caller, CancellationToken ct = default)
+    {
+        var userId = caller.UserId;
+        var filament = await RequireEditableSpoolAsync(filamentId, caller, ct);
 
         // The spool's workspace decides both the cap and the quota (spec section 8).
         var maxImages = PlanLimitValues.For(await planLimits.ForResourceAsync(filament.WorkspaceId, filament.CreatedById, ct)).MaxImages;
@@ -131,14 +151,15 @@ public class FilamentImageService(
     }
 
     public async Task DeleteImageAsync(
-        Guid filamentId, int imageId, long userId, CancellationToken ct = default)
+        Guid filamentId, int imageId, WorkspaceCaller caller, CancellationToken ct = default)
     {
+        await RequireEditableSpoolAsync(filamentId, caller, ct);
+
         var image = await context.FilamentImages
             .Include(fi => fi.File)
             .Include(fi => fi.ThumbnailFile)
             .FirstOrDefaultAsync(fi => fi.FilamentId == filamentId
-                                    && fi.Id == imageId
-                                    && fi.Filament.CreatedById == userId, ct)
+                                    && fi.Id == imageId, ct)
             ?? throw new DoesNotExistException();
 
         var blobNames = new[] { image.File?.Path, image.ThumbnailFile?.Path }
@@ -189,10 +210,21 @@ public class FilamentImageService(
     }
 
     public async Task ReorderImagesAsync(
-        Guid filamentId, IList<int> orderedImageIds, long userId, CancellationToken ct = default)
+        Guid filamentId, IList<int> orderedImageIds, WorkspaceCaller caller, CancellationToken ct = default)
     {
+        try
+        {
+            await RequireEditableSpoolAsync(filamentId, caller, ct);
+        }
+        catch (DoesNotExistException)
+        {
+            // A spool outside the caller's workspaces has, to them, no images: the mismatch
+            // below has always been this endpoint's answer (400), so Phase 0 keeps it.
+            throw new ArgumentException("Image IDs do not match filament images");
+        }
+
         var images = await context.FilamentImages
-            .Where(fi => fi.FilamentId == filamentId && fi.Filament.CreatedById == userId)
+            .Where(fi => fi.FilamentId == filamentId)
             .ToListAsync(ct);
 
         // Exact-set validation, matching the print endpoint. ProjectService silently
@@ -213,11 +245,12 @@ public class FilamentImageService(
     }
 
     public async Task SetDefaultImageAsync(
-        Guid filamentId, int imageId, long userId, CancellationToken ct = default)
+        Guid filamentId, int imageId, WorkspaceCaller caller, CancellationToken ct = default)
     {
+        await RequireEditableSpoolAsync(filamentId, caller, ct);
+
         var owns = await context.FilamentImages.AnyAsync(
-            fi => fi.FilamentId == filamentId && fi.Id == imageId
-               && fi.Filament.CreatedById == userId, ct);
+            fi => fi.FilamentId == filamentId && fi.Id == imageId, ct);
         if (!owns) throw new DoesNotExistException();
 
         // One statement, so the filtered unique index never observes two defaults.

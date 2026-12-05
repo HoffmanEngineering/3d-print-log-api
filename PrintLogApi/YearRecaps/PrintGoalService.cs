@@ -6,6 +6,7 @@ using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Models.DTOs.YearRecaps;
 using PrintLogApi.Services.Analytics;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.YearRecaps;
 
@@ -39,9 +40,11 @@ public sealed class PrintGoalService(PrintLogContext db, IAnalyticsService analy
             to = now.ToUniversalTime();
         }
 
+        // The personal workspace (Phase 0); a user with none yet has no prints in one, and 0 names no workspace.
+        var workspaceId = await PersonalWorkspaces.FindAsync(db, userId, ct) ?? 0;
         var tiles = from >= to
             ? null
-            : (await analytics.GetOverview(userId, new AnalyticsFilter { FromDate = from, ToDate = to, TimeZone = zone.Id }, ct)).Tiles;
+            : (await analytics.GetOverview(userId, workspaceId, new AnalyticsFilter { FromDate = from, ToDate = to, TimeZone = zone.Id }, ct)).Tiles;
 
         return goals.Select(g => new PrintGoalDto(g.Metric, g.Target, g.Metric switch
         {

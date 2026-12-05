@@ -224,8 +224,9 @@ public class SpoolmanController(
 
         // The wire id is the spool number; the inventory carries no filament id. Null only if the
         // filament was deleted after the cached inventory was read, and then there is nothing to record.
+        var workspaceId = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!.ActiveWorkspaceId;
         var filamentId = await context.Filaments.AsNoTracking()
-            .Where(f => f.CreatedById == userId && f.SpoolNumber == id)
+            .Where(f => f.WorkspaceId == workspaceId && f.SpoolNumber == id)
             .Select(f => (Guid?)f.Id)
             .FirstOrDefaultAsync(HttpContext.RequestAborted);
         if (filamentId is { } filament)

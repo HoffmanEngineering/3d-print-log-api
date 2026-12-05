@@ -52,7 +52,7 @@ public class UsageRowSqlServerTranslationTests(CustomWebApplicationFactory facto
     {
         using var context = SqlServerContext();
 
-        foreach (var expression in new[] { PrintMetrics.MaterialMlExpr, PrintMetrics.OwnedMaterialMlExpr(42) })
+        foreach (var expression in new[] { PrintMetrics.MaterialMlExpr, PrintMetrics.OwnedMaterialMlExpr })
         {
             var sql = context.Prints.AsNoTracking().Select(expression).ToQueryString();
 

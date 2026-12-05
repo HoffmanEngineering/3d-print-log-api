@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.SpoolTags;
 using PrintLogApi.SpoolTags.Matching;
@@ -81,7 +82,9 @@ public class TagSuggestionRankerTests
     private static async Task<IReadOnlyList<TagSuggestion>> Rank(CatalogTestHost host, long userId, TagReading? reading)
     {
         await using var scope = host.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<TagSuggestionRanker>().RankAsync(userId, reading, Ct);
+        // Suggestions come from the active workspace: here, the user's personal one.
+        var workspaceId = TestCallers.For(scope.ServiceProvider, userId).PersonalWorkspaceId;
+        return await scope.ServiceProvider.GetRequiredService<TagSuggestionRanker>().RankAsync(workspaceId, reading, Ct);
     }
 
     [Fact]

@@ -51,14 +51,14 @@ public sealed class SpoolmanInventoryService(
 
     public async Task<SpoolmanInventory> GetInventoryAsync(long userId, long workspaceId, CancellationToken ct)
     {
-        var key = $"spoolman_inventory:{userId}:{cacheVersion.WorkspaceAndUserVersion(workspaceId, userId)}";
+        var key = $"spoolman_inventory:{userId}:w{workspaceId}:{cacheVersion.WorkspaceAndUserVersion(workspaceId, userId)}";
 
         // CachedComputation's scope and HybridCache's token: see CachedComputation.
         return await cache.GetOrCreateAsync(
             key,
-            (computation, userId),
+            (computation, workspaceId),
             static (state, token) => state.computation.RunAsync(
-                (services, innerToken) => NumberAndLoadAsync(services, state.userId, innerToken),
+                (services, innerToken) => NumberAndLoadAsync(services, state.workspaceId, innerToken),
                 token),
             cancellationToken: ct);
     }
@@ -70,7 +70,7 @@ public sealed class SpoolmanInventoryService(
     /// <para><b>On a miss only (#195).</b> Only a spool the previous app version created while the
     /// #174 migration ran can be unnumbered, so outside that deploy window the numbering query
     /// never finds anything, and it is not cheap: <c>SpoolNumber IS NULL</c> cannot use the
-    /// filtered <c>IS NOT NULL</c> index, so it walks every spool the user owns. On every request
+    /// filtered <c>IS NOT NULL</c> index, so it walks every spool in the workspace. On every request
     /// it ran about every 5 s per printing printer, for <c>/use</c>. A straggler is picked up by
     /// the first miss after it appears; a new instance starts with an empty cache, any write
     /// bumps the version, and the entry's absolute expiry caps the wait at 15 minutes.</para>
@@ -80,17 +80,19 @@ public sealed class SpoolmanInventoryService(
     /// under the old version: the next request rebuilds it once, finds nothing left to number,
     /// and caches normally. That only happens in the deploy window described above.</para>
     /// </summary>
-    private static async Task<SpoolmanInventory> NumberAndLoadAsync(IServiceProvider services, long userId, CancellationToken ct)
+    // The workspace's spools: spool numbers are unique per workspace, and a Spoolman client
+    // addresses spools by number.
+    private static async Task<SpoolmanInventory> NumberAndLoadAsync(IServiceProvider services, long workspaceId, CancellationToken ct)
     {
-        await services.GetRequiredService<IFilamentService>().NumberUnnumberedSpoolsAsync(userId, ct);
-        return await LoadAsync(services.GetRequiredService<PrintLogContext>(), userId, ct);
+        await services.GetRequiredService<IFilamentService>().NumberUnnumberedSpoolsAsync(workspaceId, ct);
+        return await LoadAsync(services.GetRequiredService<PrintLogContext>(), workspaceId, ct);
     }
 
-    private static async Task<SpoolmanInventory> LoadAsync(PrintLogContext db, long userId, CancellationToken ct)
+    private static async Task<SpoolmanInventory> LoadAsync(PrintLogContext db, long workspaceId, CancellationToken ct)
     {
         var rows = await db.Filaments
             .AsNoTracking()
-            .Where(f => f.CreatedById == userId
+            .Where(f => f.WorkspaceId == workspaceId
                 && f.MaterialCategoryNickname == FilamentCategory
                 && f.SpoolNumber != null)
             .Select(Projection)
@@ -99,7 +101,7 @@ public sealed class SpoolmanInventoryService(
         // First and last use from the prints: a print's start, or when it was created if it has
         // none. One row per spool, aggregated in SQL (#309); reading every usage row and grouping
         // here was most of a 1.9 s p95 on a miss.
-        var uses = await UseDatesQuery(db, userId).ToListAsync(ct);
+        var uses = await UseDatesQuery(db, workspaceId).ToListAsync(ct);
         var useDates = new Dictionary<Guid, (DateTime First, DateTime Last)>();
         foreach (var use in uses)
         {
@@ -147,11 +149,11 @@ public sealed class SpoolmanInventoryService(
     /// aggregate as a correlated subquery that read every print in the database
     /// (<c>SpoolmanUseDatesTranslationTests</c>).</para>
     /// </summary>
-    internal static IQueryable<UseDatesRow> UseDatesQuery(PrintLogContext db, long userId) =>
+    internal static IQueryable<UseDatesRow> UseDatesQuery(PrintLogContext db, long workspaceId) =>
         from pf in db.PrintFilament.AsNoTracking()
         join f in db.Filaments on pf.FilamentId equals (Guid?)f.Id
         join p in db.Prints on pf.PrintId equals p.Id
-        where f.CreatedById == userId && f.MaterialCategoryNickname == FilamentCategory
+        where f.WorkspaceId == workspaceId && f.MaterialCategoryNickname == FilamentCategory
         group new { p.StartDate, p.CreatedDate } by f.Id into g
         select new UseDatesRow
         {

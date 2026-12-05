@@ -9,6 +9,7 @@ using PrintLogApi.Email;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Spoolman;
 using PrintLogApi.Services.PlanLimits;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services.Spoolman;
 
@@ -69,6 +70,8 @@ public sealed partial class SpoolmanConnectionService(
     TimeProvider clock,
     TelemetryClient telemetry,
     IPlanLimits planLimits,
+    IWorkspaceCallers workspaceCallers,
+    IWorkspaceAccess workspaceAccess,
     ILogger<SpoolmanConnectionService> logger) : ISpoolmanConnectionService
 {
     public const int FreeConnectionLimit = 1;
@@ -83,11 +86,14 @@ public sealed partial class SpoolmanConnectionService(
 
     public async Task<SpoolmanConnectionCreatedDto?> CreateAsync(long userId, long printerId, string requestOrigin, CancellationToken ct)
     {
+        // Connecting Spoolman manages the workspace's integrations (spec section 5); a printer
+        // outside the user's workspaces is the same "not yours" as a missing one.
         var printer = await context.Printers
-            .Where(p => p.Id == printerId && p.UserId == userId)
+            .Where(p => p.Id == printerId)
             .Select(p => new { p.Id, p.Name, p.Make, p.Model, p.CatalogModelId, p.WorkspaceId, p.UserId })
             .SingleOrDefaultAsync(ct);
-        if (printer is null)
+        if (printer is null
+            || !workspaceAccess.Can(await workspaceCallers.ForUserAsync(userId, null, ct), printer.WorkspaceId, WorkspaceAction.ManageIntegrations))
         {
             return null;
         }
@@ -111,6 +117,8 @@ public sealed partial class SpoolmanConnectionService(
         var connection = new SpoolmanConnection
         {
             UserId = userId,
+            // A connection lives in its printer's workspace, and Spoolman acts there.
+            WorkspaceId = printer.WorkspaceId,
             PrinterId = printer.Id,
             Name = Truncate(string.IsNullOrWhiteSpace(printer.Name) ? $"Printer {printer.Id}" : printer.Name.Trim(), 100),
             SecretHash = SpoolmanSecret.Hash(secret),
