@@ -738,16 +738,12 @@ public class PrintLogContext : DbContext
             .Property(f => f.MaterialCategoryNickname)
             .HasDefaultValue("filament");
 
-        // A spool number is unique per owner (#174). Filtered, because a spool the previous app
-        // version created during the migration window has none until it is next looked up.
-        modelBuilder.Entity<Filament>()
-            .HasIndex(f => new { f.CreatedById, f.SpoolNumber })
-            .IsUnique()
-            .HasFilter("[SpoolNumber] IS NOT NULL");
+        // A spool number is unique per workspace (#174, then workspaces): the filtered
+        // (WorkspaceId, SpoolNumber) index on the entity. The per-owner one it replaced is gone,
+        // because one user's spools in two workspaces may share a number.
 
-        // Declared explicitly, or EF drops it as redundant with the index above, whose leading
-        // column it is. It is not redundant: that index is filtered, so SQL Server cannot use it
-        // for the plain "this user's filaments" seek every list and summary query starts with.
+        // The plain "this user's filaments" seek (account deletion, the per-user reads not yet
+        // moved to workspaces).
         modelBuilder.Entity<Filament>()
             .HasIndex(f => f.CreatedById)
             .HasDatabaseName("IX_Filaments_CreatedById");

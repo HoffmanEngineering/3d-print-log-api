@@ -1,6 +1,7 @@
 ﻿using PrintLogApi.Mcp;
 using PrintLogApi.Services;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Mcp;
 
@@ -15,7 +16,7 @@ public class GetMaterialToolTests : IClassFixture<McpDataWebApplicationFactory>
     {
         using var scope = _factory.Services.CreateScope();
         var detail = await Svc(scope).GetOwnMaterialDetailForMcp(
-            IntegrationTestSeeder.TestUserId, McpTestData.ResinMaterialId, CancellationToken.None);
+            TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), McpTestData.ResinMaterialId, CancellationToken.None);
 
         Assert.Equal("Elegoo Grey Standard Resin", detail.DisplayName);
         Assert.Equal("resin", detail.CategoryNickname);
@@ -34,7 +35,7 @@ public class GetMaterialToolTests : IClassFixture<McpDataWebApplicationFactory>
         // untracked one reports null (#230), and the flag says the same thing.
         using var scope = _factory.Services.CreateScope();
         var detail = await Svc(scope).GetOwnMaterialDetailForMcp(
-            IntegrationTestSeeder.TestUserId, McpTestData.InactiveFilamentId, CancellationToken.None);
+            TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), McpTestData.InactiveFilamentId, CancellationToken.None);
 
         Assert.False(detail.HasNominalCapacity);
         Assert.Null(detail.InitialCapacityGrams);
@@ -47,7 +48,7 @@ public class GetMaterialToolTests : IClassFixture<McpDataWebApplicationFactory>
     {
         using var scope = _factory.Services.CreateScope();
         var ex = await Assert.ThrowsAsync<McpToolException>(() => Svc(scope).GetOwnMaterialDetailForMcp(
-            IntegrationTestSeeder.TestUserId, McpTestData.ForeignMaterialId, CancellationToken.None));
+            TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), McpTestData.ForeignMaterialId, CancellationToken.None));
         Assert.Equal("not_found", ex.Code);
     }
 
@@ -56,7 +57,7 @@ public class GetMaterialToolTests : IClassFixture<McpDataWebApplicationFactory>
     {
         using var scope = _factory.Services.CreateScope();
         var ex = await Assert.ThrowsAsync<McpToolException>(() => Svc(scope).GetOwnMaterialDetailForMcp(
-            IntegrationTestSeeder.TestUserId, Guid.NewGuid(), CancellationToken.None));
+            TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), Guid.NewGuid(), CancellationToken.None));
         Assert.Equal("not_found", ex.Code);
     }
 }

@@ -979,10 +979,6 @@ namespace PrintLogApi.Migrations
 
                     b.HasIndex("WorkspaceId");
 
-                    b.HasIndex("CreatedById", "SpoolNumber")
-                        .IsUnique()
-                        .HasFilter("[SpoolNumber] IS NOT NULL");
-
                     b.HasIndex("WorkspaceId", "SpoolNumber")
                         .IsUnique()
                         .HasDatabaseName("IX_Filaments_WorkspaceId_SpoolNumber")

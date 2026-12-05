@@ -5,6 +5,7 @@ using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Services;
 using SkiaSharp;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Controllers;
 
@@ -68,7 +69,7 @@ public class FilamentImageHydrationTests(CustomWebApplicationFactory factory)
         for (var i = 0; i < count; i++)
         {
             using var png = MakePng(100, 100);
-            imageIds.Add((await service.AddImageAsync(filament.Id, png, userId, ct)).Id);
+            imageIds.Add((await service.AddImageAsync(filament.Id, png, TestCallers.For(scope.ServiceProvider, userId), ct)).Id);
         }
 
         return (filament.Id, imageIds, userId, displayName);

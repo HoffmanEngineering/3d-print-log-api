@@ -8,6 +8,7 @@ using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.DTOs.Print;
 using PrintLogApi.Services;
 using Xunit;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Services;
 
@@ -91,7 +92,8 @@ public class GroupedFeedQueryShapeTests : IClassFixture<CustomWebApplicationFact
             sp.GetRequiredService<INotificationService>(),
             sp.GetRequiredService<ICacheVersionService>(),
             sp.GetRequiredService<IPrintFinishNotifier>(),
-            sp.GetRequiredService<IPrintStartNotifier>());
+            sp.GetRequiredService<IPrintStartNotifier>(),
+            sp.GetRequiredService<IWorkspaceCallers>());
 
         return (service, recorder);
     }

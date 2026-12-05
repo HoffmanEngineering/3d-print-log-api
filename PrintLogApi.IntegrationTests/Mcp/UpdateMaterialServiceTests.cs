@@ -4,6 +4,7 @@ using PrintLogApi.Mcp;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Mcp;
 
@@ -40,12 +41,12 @@ public class UpdateMaterialServiceTests : IClassFixture<McpDataWebApplicationFac
             };
         }
         var created = await Svc(scope).CreateMaterialForMcp(
-            IntegrationTestSeeder.TestUserId, input, null, CancellationToken.None);
+            TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), input, null, CancellationToken.None);
         return created.Material.Id;
     }
 
     private Task<MaterialDetail> Update(IServiceScope s, Guid id, MaterialAttributesInput input, ISet<string>? clear = null) =>
-        Svc(s).UpdateOwnMaterialForMcp(IntegrationTestSeeder.TestUserId, id, input, clear ?? None, CancellationToken.None);
+        Svc(s).UpdateOwnMaterialForMcp(TestCallers.For(s.ServiceProvider, IntegrationTestSeeder.TestUserId), id, input, clear ?? None, CancellationToken.None);
 
     [Fact]
     public async Task Update_SetsOnlyProvidedFields()
@@ -219,7 +220,7 @@ public class UpdateMaterialServiceTests : IClassFixture<McpDataWebApplicationFac
         // the assertion has to see what a later request would see.
         using var verifyScope = _factory.Services.CreateScope();
         var still = await Svc(verifyScope).GetOwnMaterialDetailForMcp(
-            IntegrationTestSeeder.TestUserId, id, CancellationToken.None);
+            TestCallers.For(verifyScope.ServiceProvider, IntegrationTestSeeder.TestUserId), id, CancellationToken.None);
         Assert.Equal(1.1, still.DensityGramPerCubicCm);
         Assert.NotEqual("SHOULD NOT STICK", still.Brand);
     }
@@ -241,7 +242,7 @@ public class UpdateMaterialServiceTests : IClassFixture<McpDataWebApplicationFac
 
         using var verifyScope = _factory.Services.CreateScope();
         var still = await Svc(verifyScope).GetOwnMaterialDetailForMcp(
-            IntegrationTestSeeder.TestUserId, id, CancellationToken.None);
+            TestCallers.For(verifyScope.ServiceProvider, IntegrationTestSeeder.TestUserId), id, CancellationToken.None);
         Assert.Equal("Acme", still.Brand);
     }
 
@@ -390,7 +391,7 @@ public class UpdateMaterialServiceTests : IClassFixture<McpDataWebApplicationFac
         using var scope = _factory.Services.CreateScope();
         var id = await Seed(scope, "Mcp Density Adjustment");
         await Svc(scope).AdjustMaterialRemainingForMcp(
-            IntegrationTestSeeder.TestUserId, id, McpMeasurementSource.Length, -10_000, null, CancellationToken.None); // -10 m
+            TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), id, McpMeasurementSource.Length, -10_000, null, CancellationToken.None); // -10 m
         var stored = await StoredAdjustment(id);
 
         using var updateScope = _factory.Services.CreateScope();
@@ -408,7 +409,7 @@ public class UpdateMaterialServiceTests : IClassFixture<McpDataWebApplicationFac
         using var scope = _factory.Services.CreateScope();
         var id = await Seed(scope, "Mcp Diameter Adjustment");
         await Svc(scope).AdjustMaterialRemainingForMcp(
-            IntegrationTestSeeder.TestUserId, id, McpMeasurementSource.Length, -10_000, null, CancellationToken.None);
+            TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), id, McpMeasurementSource.Length, -10_000, null, CancellationToken.None);
 
         using var updateScope = _factory.Services.CreateScope();
         await Update(updateScope, id, new MaterialAttributesInput { DiameterMm = 2.85 });
@@ -424,7 +425,7 @@ public class UpdateMaterialServiceTests : IClassFixture<McpDataWebApplicationFac
         using var scope = _factory.Services.CreateScope();
         var id = await Seed(scope, "Mcp Category Under Adjustment");
         await Svc(scope).AdjustMaterialRemainingForMcp(
-            IntegrationTestSeeder.TestUserId, id, McpMeasurementSource.Length, -10_000, null, CancellationToken.None);
+            TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), id, McpMeasurementSource.Length, -10_000, null, CancellationToken.None);
         var stored = await StoredAdjustment(id);
 
         using var updateScope = _factory.Services.CreateScope();
@@ -434,7 +435,7 @@ public class UpdateMaterialServiceTests : IClassFixture<McpDataWebApplicationFac
 
         using var verifyScope = _factory.Services.CreateScope();
         var still = await Svc(verifyScope).GetOwnMaterialDetailForMcp(
-            IntegrationTestSeeder.TestUserId, id, CancellationToken.None);
+            TestCallers.For(verifyScope.ServiceProvider, IntegrationTestSeeder.TestUserId), id, CancellationToken.None);
         Assert.Equal("filament", still.CategoryNickname);
         Assert.Equal(stored.AmountMg, (await StoredAdjustment(id)).AmountMg);
     }

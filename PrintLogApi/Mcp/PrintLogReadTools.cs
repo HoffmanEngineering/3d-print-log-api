@@ -107,7 +107,7 @@ public class PrintLogReadTools(
         "with, which is a data problem worth reporting to the user. A null remainingGrams means " +
         "the spool has no starting amount, so its remaining amount is not tracked: say 'not " +
         "tracked', never empty. Paginated (default 25, max 100).")]
-    public Task<McpPage<MaterialInventoryItem>> GetMaterialInventory(
+    public async Task<McpPage<MaterialInventoryItem>> GetMaterialInventory(
         [Description("Optional material filter (e.g. PLA). Matches whole words, so PLA also finds 'PLA (Polylactic Acid)' and 'PLA+'.")] string? material = null,
         [Description("Optional color filter (e.g. blue). Matches whole words, so blue also finds 'Light Blue'.")] string? color = null,
         [Description("Include inactive/archived spools. Defaults to false.")] bool includeInactive = false,
@@ -115,11 +115,11 @@ public class PrintLogReadTools(
         [Description("Page size (default 25, max 100).")] int? pageSize = null,
         CancellationToken ct = default)
     {
-        var userId = CurrentUserId;
+        var caller = await CallerAsync(ct);
         var validPage = McpPaging.RequirePage(page);
         var validPageSize = McpPaging.ClampPageSize(pageSize);
-        return filamentService.GetMaterialInventoryForMcp(
-            userId, validPage, validPageSize, material, color, includeInactive, ct);
+        return await filamentService.GetMaterialInventoryForMcp(
+            caller, validPage, validPageSize, material, color, includeInactive, ct);
     }
 
     [McpServerTool(Name = "get_material", Title = "Get Material", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description(
@@ -134,7 +134,7 @@ public class PrintLogReadTools(
         [Description("The material id (see get_material_inventory or find_material).")] Guid materialId,
         CancellationToken ct = default)
     {
-        return await filamentService.GetOwnMaterialDetailForMcp(CurrentUserId, materialId, ct);
+        return await filamentService.GetOwnMaterialDetailForMcp(await CallerAsync(ct), materialId, ct);
     }
 
     [McpServerTool(Title = "Find Material", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description(
@@ -151,7 +151,7 @@ public class PrintLogReadTools(
         "not no: say the answer could not be determined rather than telling the user they lack " +
         "the material. Spools with no tracked starting amount are left out, because how much " +
         "they hold is unknown. Weights are grams.")]
-    public Task<FindMaterialResult> FindMaterial(
+    public async Task<FindMaterialResult> FindMaterial(
         [Description("Optional material filter (e.g. PLA). Matches whole words.")] string? material = null,
         [Description("Optional color filter (e.g. blue). Matches whole words.")] string? color = null,
         [Description("Optional grams needed for the print (finite, > 0).")] double? requiredGrams = null,
@@ -162,7 +162,7 @@ public class PrintLogReadTools(
             McpValidation.RequirePositiveGrams(requiredGrams.Value);
         }
 
-        return filamentService.FindMaterialForMcp(CurrentUserId, material, color, requiredGrams, ct);
+        return await filamentService.FindMaterialForMcp(await CallerAsync(ct), material, color, requiredGrams, ct);
     }
 
     [McpServerTool(Title = "Get Printer Stats", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description(

@@ -8,6 +8,7 @@ using PrintLogApi.Services;
 using Xunit;
 using static PrintLogApi.Models.Print;
 using static PrintLogApi.Services.MeasurementUtilities;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Controllers;
 
@@ -171,7 +172,7 @@ public class FilamentUsageRederivationTests : IClassFixture<CustomWebApplication
     {
         using var scope = _factory.Services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<IFilamentService>().UpdateOwnMaterialForMcp(
-            IntegrationTestSeeder.TestUserId, id, input, new HashSet<string>(), TestContext.Current.CancellationToken);
+            TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), id, input, new HashSet<string>(), TestContext.Current.CancellationToken);
     }
 
     private async Task<List<PrintFilament>> UsageRowsAsync(Guid filamentId)

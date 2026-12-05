@@ -322,7 +322,7 @@ public class PrintLogWriteTools(
             PurchaseNotes = purchaseNotes,
         };
 
-        return await filamentService.CreateMaterialForMcp(CurrentUserId, input, idempotencyKey, ct);
+        return await filamentService.CreateMaterialForMcp(await CallerAsync(ct), input, idempotencyKey, ct);
     }
 
     [McpServerTool(Name = "update_material", Title = "Update Material", Idempotent = false, Destructive = false, ReadOnly = false, OpenWorld = false),
@@ -419,7 +419,7 @@ public class PrintLogWriteTools(
             PurchaseNotes = purchaseNotes,
         };
 
-        return await filamentService.UpdateOwnMaterialForMcp(CurrentUserId, materialId, input, clearFields, ct);
+        return await filamentService.UpdateOwnMaterialForMcp(await CallerAsync(ct), materialId, input, clearFields, ct);
     }
 
     [McpServerTool(Name = "create_printer", Title = "Create Printer", Idempotent = false, Destructive = false, ReadOnly = false, OpenWorld = false),
@@ -563,7 +563,7 @@ public class PrintLogWriteTools(
     {
         McpWriteValidation.RequireDefinedEnum(source, "source");
         McpWriteValidation.RequireMaxLength(notes, 1000, "notes");
-        return await filamentService.AdjustMaterialRemainingForMcp(CurrentUserId, materialId, source, delta, notes, ct);
+        return await filamentService.AdjustMaterialRemainingForMcp(await CallerAsync(ct), materialId, source, delta, notes, ct);
     }
 
     // Idempotent = true: setting the flag to a value it already holds is a no-op, so a retry is
@@ -577,7 +577,7 @@ public class PrintLogWriteTools(
         [Description("True to activate, false to retire.")] bool isActive,
         CancellationToken ct = default)
     {
-        return await filamentService.SetMaterialActiveForMcp(CurrentUserId, materialId, isActive, ct);
+        return await filamentService.SetMaterialActiveForMcp(await CallerAsync(ct), materialId, isActive, ct);
     }
 
     [McpServerTool(Name = "create_project", Title = "Create Project", Idempotent = false, Destructive = false, ReadOnly = false, OpenWorld = false),

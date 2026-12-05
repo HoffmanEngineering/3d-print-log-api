@@ -35,8 +35,8 @@ public class FilamentRemainingSqlServerTests(EmailPipelineSqlServerTests.SqlServ
         using (var scope = factory.Services.CreateScope())
         {
             var filaments = scope.ServiceProvider.GetRequiredService<IFilamentService>();
-            tracked = await filaments.AddFilament(Spool("Tracked PLA", 1_000_000), user.Id);
-            untracked = await filaments.AddFilament(Spool("Untracked PLA", null), user.Id);
+            tracked = await filaments.AddFilament(Spool("Tracked PLA", 1_000_000), TestCallers.For(scope.ServiceProvider, user.Id));
+            untracked = await filaments.AddFilament(Spool("Untracked PLA", null), TestCallers.For(scope.ServiceProvider, user.Id));
 
             var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
             var print = new Print
@@ -66,23 +66,23 @@ public class FilamentRemainingSqlServerTests(EmailPipelineSqlServerTests.SqlServ
 
             foreach (var direction in new[] { SortDirection.Asc, SortDirection.Desc })
             {
-                var list = await filaments.GetFilamentSummaryForUser(
-                    user.Id, direction, FilamentSummarySortColumn.FilamentRemaining, 1, 25,
+                var list = await filaments.GetFilamentSummaryInWorkspace(
+                    TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, direction, FilamentSummarySortColumn.FilamentRemaining, 1, 25,
                     null, null, null, true, false, false);
                 Assert.Equal(900_000, list.Items.Single(f => f.Id == tracked.Id).FilamentRemaining);
                 Assert.Null(list.Items.Single(f => f.Id == untracked.Id).FilamentRemaining);
             }
 
-            var inventory = await filaments.GetMaterialInventoryForMcp(user.Id, 1, 25, null, null, true, Ct);
+            var inventory = await filaments.GetMaterialInventoryForMcp(TestCallers.For(scope.ServiceProvider, user.Id), 1, 25, null, null, true, Ct);
             Assert.Equal(900.0, inventory.Items.Single(i => i.Id == tracked.Id).RemainingGrams);
             Assert.Null(inventory.Items.Single(i => i.Id == untracked.Id).RemainingGrams);
 
-            var found = await filaments.FindMaterialForMcp(user.Id, "PLA", null, 100, Ct);
+            var found = await filaments.FindMaterialForMcp(TestCallers.For(scope.ServiceProvider, user.Id), "PLA", null, 100, Ct);
             var spool = Assert.Single(Assert.Single(found.Groups).Spools);
             Assert.Equal(tracked.Id, spool.Id);
             Assert.Equal(900.0, spool.RemainingGrams);
 
-            Assert.Null((await filaments.GetOwnMaterialDetailForMcp(user.Id, untracked.Id, Ct)).RemainingGrams);
+            Assert.Null((await filaments.GetOwnMaterialDetailForMcp(TestCallers.For(scope.ServiceProvider, user.Id), untracked.Id, Ct)).RemainingGrams);
 
             var printer = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(TestCallers.For(scope.ServiceProvider, user.Id), printerId, Ct);
             Assert.Equal(900.0, printer.LoadedFilaments.Single(f => f.FilamentId == tracked.Id).RemainingGrams);

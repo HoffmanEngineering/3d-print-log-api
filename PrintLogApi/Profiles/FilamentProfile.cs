@@ -97,8 +97,8 @@ public class FilamentProfile : Profile
 
     /// <summary>
     /// Milligrams the spool's prints took off it, by <see cref="UsageRowMg"/>. Only the rows
-    /// <see cref="SpoolOwnership.UsageRowCounts"/> admits: a print of another user's can't move the
-    /// figure. Done in memory (detail page, printer page), the rows need their Print and its Printer.
+    /// <see cref="SpoolOwnership.UsageRowCounts"/> admits: a print in another workspace can't move
+    /// the figure. Done in memory (detail page, printer page), the rows need their Print and its Printer.
     /// </summary>
     private static readonly Expression<Func<Filament, double>> PrintUsageMg =
         ExpressionSplice.Inline<Filament, Func<PrintFilament, bool>, Func<PrintFilament, double>, double>(

@@ -293,7 +293,7 @@ public class PrintersController(
             {
                 if (filament.FilamentId != default)
                 {
-                    var canAccessFilament = await filamentService.CanUserAccessFilament(userId.Value, filament.FilamentId);
+                    var canAccessFilament = await filamentService.CanUseFilament((await CallerAsync())!, existingPrinter.WorkspaceId, filament.FilamentId);
                     if (!canAccessFilament)
                     {
                         //throw new UserCannotAccessFilamentException();
@@ -394,12 +394,12 @@ public class PrintersController(
         newPrinter.UserId = userId.Value;
         newPrinter.WorkspaceId = caller.ActiveWorkspaceId;
 
-        // The same rule and answer as PutPrinter: only the caller's own spools can be loaded.
+        // The same rule and answer as PutPrinter: only spools in the printer's workspace can be loaded.
         var requestedFilamentIds = (printer.LoadedFilaments ?? [])
             .Select(f => f.FilamentId)
             .Where(id => id != default)
             .ToList();
-        if (!await filamentService.CanUserAccessAllFilaments(userId.Value, requestedFilamentIds))
+        if (!await filamentService.CanUseAllFilaments(caller, newPrinter.WorkspaceId, requestedFilamentIds))
         {
             return StatusCode(403, "User does not have access to filament.");
         }
@@ -561,7 +561,7 @@ public class PrintersController(
 
         // [Required] guarantees a value.
         var filamentId = body.FilamentId!.Value;
-        if (!await filamentService.CanUserAccessFilament(userId.Value, filamentId))
+        if (!await filamentService.CanUseFilament((await CallerAsync())!, printer.WorkspaceId, filamentId))
         {
             return StatusCode(403, "User does not have access to filament.");
         }

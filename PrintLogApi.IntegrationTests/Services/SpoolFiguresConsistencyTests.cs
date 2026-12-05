@@ -88,10 +88,10 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
         using (var scope = factory.Services.CreateScope())
         {
             var filaments = scope.ServiceProvider.GetRequiredService<IFilamentService>();
-            var inventory = await filaments.GetMaterialInventoryForMcp(user.Id, 1, 25, null, null, true, Ct);
+            var inventory = await filaments.GetMaterialInventoryForMcp(TestCallers.For(scope.ServiceProvider, user.Id), 1, 25, null, null, true, Ct);
             Assert.Equal(remainingMg / 1000.0, inventory.Items.Single().RemainingGrams!.Value, 3);
 
-            var material = await filaments.GetOwnMaterialDetailForMcp(user.Id, spool.Id, Ct);
+            var material = await filaments.GetOwnMaterialDetailForMcp(TestCallers.For(scope.ServiceProvider, user.Id), spool.Id, Ct);
             Assert.Equal(remainingMg / 1000.0, material.RemainingGrams!.Value, 3);
 
             var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(TestCallers.For(scope.ServiceProvider, user.Id), printerId, Ct);
@@ -150,14 +150,14 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
         using (var scope = factory.Services.CreateScope())
         {
             var filaments = scope.ServiceProvider.GetRequiredService<IFilamentService>();
-            var inventory = await filaments.GetMaterialInventoryForMcp(user.Id, 1, 25, null, null, true, Ct);
+            var inventory = await filaments.GetMaterialInventoryForMcp(TestCallers.For(scope.ServiceProvider, user.Id), 1, 25, null, null, true, Ct);
             Assert.Null(inventory.Items.Single().RemainingGrams);
 
-            var material = await filaments.GetOwnMaterialDetailForMcp(user.Id, spool.Id, Ct);
+            var material = await filaments.GetOwnMaterialDetailForMcp(TestCallers.For(scope.ServiceProvider, user.Id), spool.Id, Ct);
             Assert.Null(material.RemainingGrams);
             Assert.False(material.HasNominalCapacity);
 
-            var found = await filaments.FindMaterialForMcp(user.Id, "PLA", null, 1, Ct);
+            var found = await filaments.FindMaterialForMcp(TestCallers.For(scope.ServiceProvider, user.Id), "PLA", null, 1, Ct);
             Assert.Empty(found.Groups);
 
             var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(TestCallers.For(scope.ServiceProvider, user.Id), printerId, Ct);
@@ -229,7 +229,7 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
         using (var scope = factory.Services.CreateScope())
         {
             var filaments = scope.ServiceProvider.GetRequiredService<IFilamentService>();
-            var inventory = await filaments.GetMaterialInventoryForMcp(user.Id, 1, 25, null, null, true, Ct);
+            var inventory = await filaments.GetMaterialInventoryForMcp(TestCallers.For(scope.ServiceProvider, user.Id), 1, 25, null, null, true, Ct);
             Assert.Equal(remainingMg / 1000.0, inventory.Items.Single().RemainingGrams!.Value, 3);
 
             var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(TestCallers.For(scope.ServiceProvider, user.Id), printerId, Ct);
@@ -664,7 +664,7 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
             InitialNominalWeightMg = initialMg,
             MaterialDensityGramPerCubicCm = Density,
             IsActive = true,
-        }, user.Id);
+        }, TestCallers.For(scope.ServiceProvider, user.Id));
     }
 
     private async Task WithDbAsync(Func<PrintLogContext, Task> work)

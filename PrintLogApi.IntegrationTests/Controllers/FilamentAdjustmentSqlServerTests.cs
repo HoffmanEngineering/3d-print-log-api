@@ -9,6 +9,7 @@ using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.DTOs.Print;
 using PrintLogApi.Services;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Controllers;
 
@@ -141,7 +142,7 @@ public class FilamentAdjustmentSqlServerTests(FilamentAdjustmentSqlServerTests.S
         using (var scope = factory.Services.CreateScope())
         {
             await scope.ServiceProvider.GetRequiredService<IFilamentService>().UpdateOwnMaterialForMcp(
-                IntegrationTestSeeder.TestUserId, filament.Id, new MaterialAttributesInput { DiameterMm = 2.85 },
+                TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), filament.Id, new MaterialAttributesInput { DiameterMm = 2.85 },
                 new HashSet<string>(), Ct);
         }
 

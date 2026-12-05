@@ -7,6 +7,7 @@ using PrintLogApi.Models.DTOs.SpoolTags;
 using PrintLogApi.Services;
 using PrintLogApi.SpoolTags.Decoding;
 using PrintLogApi.SpoolTags.Matching;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.SpoolTags;
 
@@ -23,12 +24,17 @@ public class TagReadService(
     private const string HoldStillHint = "hold-still";
 
     /// <exception cref="BadRequestException">The UID or the memory is invalid.</exception>
-    public async Task<TagReadResponse> ResolveAsync(long userId, TagReadRequest request, CancellationToken ct)
+    public async Task<TagReadResponse> ResolveAsync(WorkspaceCaller caller, TagReadRequest request, CancellationToken ct)
     {
         var uid = TagUid.Normalize(request.Uid) ?? throw new BadRequestException("The tag UID must be hex bytes.");
         var memory = TagMemory.Parse(request.Memory);
 
-        var tag = await db.FilamentTags.SingleOrDefaultAsync(t => t.UserId == userId && t.Uid == uid, ct);
+        // Tags stay unique per creator in Phase 0. A spool in a workspace the user has left is not
+        // theirs to resolve, so its tag reads as unknown.
+        var workspaceIds = caller.WorkspaceIds;
+        var tag = await db.FilamentTags.SingleOrDefaultAsync(
+            t => t.UserId == caller.UserId && t.Uid == uid
+                 && t.Filament.WorkspaceId != null && workspaceIds.Contains(t.Filament.WorkspaceId.Value), ct);
         if (tag is not null)
         {
             return await ResolveLinkedAsync(tag, uid, memory, ct);
@@ -52,7 +58,7 @@ public class TagReadService(
 
         var reading = result.Outcome == TagDecodeOutcome.Decoded ? result.Reading : null;
         var match = reading is null ? null : await matcher.MatchAsync(reading, ct);
-        var suggestions = await ranker.RankAsync(userId, reading, ct);
+        var suggestions = await ranker.RankAsync(caller.ActiveWorkspaceId, reading, ct);
 
         return new TagReadResponse
         {

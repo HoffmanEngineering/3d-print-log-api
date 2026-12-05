@@ -106,7 +106,7 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
                 MaterialMg = g.Sum(material),
                 // Resin by volume (#294), on the same ownership rule.
                 MaterialMl = g.Sum(milliliters),
-            }, PrintMetrics.OwnedMaterialMgExpr(userId), PrintMetrics.OwnedMaterialMlExpr(userId))
+            }, PrintMetrics.OwnedMaterialMgExpr, PrintMetrics.OwnedMaterialMlExpr)
             .ToDictionaryAsync(x => x.PrinterId, ct);
 
         // Intervals for utilization, plus the per-bucket time series: both need per-print

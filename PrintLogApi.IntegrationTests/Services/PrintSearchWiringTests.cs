@@ -7,6 +7,7 @@ using PrintLogApi.Models;
 using PrintLogApi.Models.SortEnums;
 using PrintLogApi.Services;
 using Xunit;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Services;
 
@@ -78,7 +79,8 @@ public class PrintSearchWiringTests : IClassFixture<CustomWebApplicationFactory>
             sp.GetRequiredService<INotificationService>(),
             sp.GetRequiredService<ICacheVersionService>(),
             sp.GetRequiredService<IPrintFinishNotifier>(),
-            sp.GetRequiredService<IPrintStartNotifier>());
+            sp.GetRequiredService<IPrintStartNotifier>(),
+            sp.GetRequiredService<IWorkspaceCallers>());
 
         return (service, recorder);
     }

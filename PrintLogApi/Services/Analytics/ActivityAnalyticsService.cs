@@ -82,7 +82,7 @@ public sealed class ActivityAnalyticsService(PrintLogContext context, TimeProvid
                 MaterialMg = g.Sum(material),
                 // Resin by volume (#294), on the same ownership rule.
                 MaterialMl = g.Sum(milliliters),
-            }, PrintMetrics.OwnedMaterialMgExpr(userId), PrintMetrics.OwnedMaterialMlExpr(userId))
+            }, PrintMetrics.OwnedMaterialMgExpr, PrintMetrics.OwnedMaterialMlExpr)
             .ToListAsync(ct))
             .Select(r => new ActivityRow(r.StartDate!.Value, r.DurationSeconds, r.Count, r.MaterialMg, r.MaterialMl))
             .ToList();

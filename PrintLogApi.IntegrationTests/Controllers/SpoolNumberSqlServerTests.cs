@@ -7,6 +7,7 @@ using PrintLogApi.Achievements.Triggers;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Services;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Controllers;
 
@@ -81,7 +82,7 @@ public class SpoolNumberSqlServerTests(SpoolNumberSqlServerTests.SqlServerFactor
                 InitialNominalWeightMg = 1_000_000,
                 MaterialDensityGramPerCubicCm = 1.24,
                 IsActive = true,
-            }, alice)).SpoolNumber!.Value;
+            }, TestCallers.For(scope.ServiceProvider, alice))).SpoolNumber!.Value;
         }, Ct)));
 
         Assert.Equal(Enumerable.Range(4, 12), created.Order());

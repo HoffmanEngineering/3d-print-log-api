@@ -7,6 +7,7 @@ using PrintLogApi.Models;
 using PrintLogApi.Services;
 using PrintLogApi.Services.Sync;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Sync;
 
@@ -270,13 +271,15 @@ public class SyncSnapshotCachingTests(SyncTestFactory factory) : IClassFixture<S
         var before = versions.GetUserCacheVersion(user.Id);
         using (var scope = factory.Services.CreateScope())
         {
-            await scope.ServiceProvider.GetRequiredService<IFilamentService>().NumberUnnumberedSpoolsAsync(user.Id, Ct);
+            await scope.ServiceProvider.GetRequiredService<IFilamentService>().NumberUnnumberedSpoolsAsync(
+                TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, Ct);
         }
 
         var afterNumbering = versions.GetUserCacheVersion(user.Id);
         using (var scope = factory.Services.CreateScope())
         {
-            await scope.ServiceProvider.GetRequiredService<IFilamentService>().NumberUnnumberedSpoolsAsync(user.Id, Ct);
+            await scope.ServiceProvider.GetRequiredService<IFilamentService>().NumberUnnumberedSpoolsAsync(
+                TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, Ct);
         }
 
         Assert.NotEqual(before, afterNumbering);

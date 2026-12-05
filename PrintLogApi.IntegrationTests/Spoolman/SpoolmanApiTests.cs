@@ -7,6 +7,7 @@ using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Services;
 using PrintLogApi.Services.Spoolman;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Spoolman;
 
@@ -635,7 +636,7 @@ public class SpoolmanApiTests(CustomWebApplicationFactory factory) : IClassFixtu
         };
         configure?.Invoke(dto);
         using var scope = factory.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<IFilamentService>().AddFilament(dto, user.Id);
+        return await scope.ServiceProvider.GetRequiredService<IFilamentService>().AddFilament(dto, TestCallers.For(scope.ServiceProvider, user.Id));
     }
 
     private async Task<long> AddUsageAsync(User user, Guid filamentId, int amountMg, DateTimeOffset? at)

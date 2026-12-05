@@ -27,15 +27,17 @@ public static class SpoolOwnership
         && pf.Printer.WorkspaceId != null && pf.Filament.WorkspaceId == pf.Printer.WorkspaceId;
 
     /// <summary>
-    /// A usage row counts toward its spool only when the spool's owner created the print or owns
-    /// the print's printer. The second half keeps older prints that sit on another user's printer:
-    /// that printer's owner may edit them (PrintsController.PutPrint) and link their own spools.
+    /// A usage row counts toward its spool only when the spool is in the workspace of the print's
+    /// printer (a print belongs to its printer's workspace). The rule is the same whoever created
+    /// the print or owns the printer: inside a workspace, every member's prints draw on its spools.
+    /// A row whose printer has no workspace yet does not count until the catch-up assigns one.
     /// </summary>
     public static readonly Expression<Func<PrintFilament, bool>> UsageRowCounts = pf =>
         pf.Filament != null
         && pf.Print != null
-        && (pf.Print.CreatedById == pf.Filament.CreatedById
-            || (pf.Print.Printer != null && pf.Print.Printer.UserId == pf.Filament.CreatedById));
+        && pf.Print.Printer != null
+        && pf.Print.Printer.WorkspaceId != null
+        && pf.Filament.WorkspaceId == pf.Print.Printer.WorkspaceId;
 
     private static readonly Func<PrinterFilament, bool> LoadedRowCountsCompiled = LoadedRowCounts.Compile();
 

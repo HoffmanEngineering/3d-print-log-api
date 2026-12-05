@@ -16,6 +16,7 @@ using PrintLogApi.Models.DTOs.Print;
 using PrintLogApi.Models.DTOs.Printer;
 using PrintLogApi.Models.SortEnums;
 using PrintLogApi.Profiles;
+using PrintLogApi.Workspaces;
 using static PrintLogApi.Models.Print;
 using static PrintLogApi.Services.MeasurementUtilities;
 
@@ -30,8 +31,28 @@ public sealed class PrintService(
     INotificationService notificationService,
     ICacheVersionService cacheVersionService,
     IPrintFinishNotifier printFinishNotifier,
-    IPrintStartNotifier printStartNotifier) : IPrintService
+    IPrintStartNotifier printStartNotifier,
+    IWorkspaceCallers workspaceCallers) : IPrintService
 {
+    /// <summary>
+    /// Whether <paramref name="userId"/> may link these spools to a print on
+    /// <paramref name="printerId"/>: each must be in the printer's workspace and their role there
+    /// must allow using spools (spec section 4). Prints themselves are converted in Task 11, so
+    /// until then the caller is built here from the user id.
+    /// </summary>
+    private async Task<bool> CanUseSpoolsOnPrinterAsync(long userId, long printerId, IEnumerable<Guid> filamentIds, CancellationToken ct = default)
+    {
+        var ids = filamentIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return true;
+        }
+
+        var workspaceId = await context.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).FirstOrDefaultAsync(ct);
+        var caller = await workspaceCallers.ForUserAsync(userId, null, ct);
+        return await filamentService.CanUseAllFilaments(caller, workspaceId, ids);
+    }
+
     /// <summary>Maximum length of the free-text search term.</summary>
     public const int MaxSearchQueryLength = 200;
 
@@ -828,7 +849,7 @@ public sealed class PrintService(
             }
         }
 
-        if (!await filamentService.CanUserAccessAllFilaments(userId, newRows.Select(r => r.FilamentId).OfType<Guid>()))
+        if (!await CanUseSpoolsOnPrinterAsync(userId, existing.PrinterId, newRows.Select(r => r.FilamentId).OfType<Guid>()))
         {
             throw new UserCannotAccessFilamentException();
         }
@@ -898,7 +919,7 @@ public sealed class PrintService(
             .Select(f => f.FilamentId)
             .OfType<Guid>();
 
-        if (!await filamentService.CanUserAccessAllFilaments(userId, filamentIdsToCheck))
+        if (!await CanUseSpoolsOnPrinterAsync(userId, printer.Id, filamentIdsToCheck))
         {
             throw new UserCannotAccessFilamentException();
         }
@@ -1034,7 +1055,7 @@ public sealed class PrintService(
         {
             throw McpToolException.InvalidArguments("Each material may appear at most once in a print.");
         }
-        if (materialIds.Count > 0 && !await filamentService.CanUserAccessAllFilaments(userId, materialIds))
+        if (materialIds.Count > 0 && !await CanUseSpoolsOnPrinterAsync(userId, printer.Id, materialIds, ct))
         {
             throw McpToolException.NotFound("Material not found.");
         }
@@ -1348,9 +1369,10 @@ public sealed class PrintService(
             .ToListAsync(ct);
 
         var remaining = new List<MaterialRemaining>();
+        var caller = await workspaceCallers.ForUserAsync(userId, null, ct);
         foreach (var id in materialIds)
         {
-            remaining.Add(new MaterialRemaining(id, await filamentService.GetRemainingGramsForMcp(userId, id, ct)));
+            remaining.Add(new MaterialRemaining(id, await filamentService.GetRemainingGramsForMcp(caller, id, ct)));
         }
         return remaining;
     }
@@ -1414,7 +1436,7 @@ public sealed class PrintService(
             {
                 throw McpToolException.InvalidArguments("Each material may appear at most once.");
             }
-            if (mids.Count > 0 && !await filamentService.CanUserAccessAllFilaments(userId, mids))
+            if (mids.Count > 0 && !await CanUseSpoolsOnPrinterAsync(userId, printerId ?? print.PrinterId, mids, ct))
             {
                 throw McpToolException.NotFound("Material not found.");
             }
@@ -1514,7 +1536,7 @@ public sealed class PrintService(
             .Select(f => f.FilamentId)
             .OfType<Guid>();
 
-        if (!await filamentService.CanUserAccessAllFilaments(userId, updatedFilamentIdsToCheck))
+        if (!await CanUseSpoolsOnPrinterAsync(userId, dto.PrinterId, updatedFilamentIdsToCheck))
         {
             throw new UserCannotAccessFilamentException();
         }
@@ -1735,7 +1757,7 @@ public sealed class PrintService(
             ?? throw new DoesNotExistException();
 
         var usage = dto.FilamentUsage ?? [];
-        if (!await filamentService.CanUserAccessAllFilaments(userId, usage.Select(u => u.FilamentId).OfType<Guid>()))
+        if (!await CanUseSpoolsOnPrinterAsync(userId, print.PrinterId, usage.Select(u => u.FilamentId).OfType<Guid>()))
         {
             throw new UserCannotAccessFilamentException();
         }

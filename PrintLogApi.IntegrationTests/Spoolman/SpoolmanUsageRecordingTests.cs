@@ -12,6 +12,7 @@ using PrintLogApi.Services;
 using PrintLogApi.Services.Spoolman;
 using Xunit;
 using static PrintLogApi.Models.Print;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Spoolman;
 
@@ -463,7 +464,7 @@ public class SpoolmanUsageRecordingTests(CustomWebApplicationFactory factory) : 
             InitialNominalWeightMg = 1_000_000,
             MaterialDensityGramPerCubicCm = 1.24,
             IsActive = true,
-        }, user.Id);
+        }, TestCallers.For(scope.ServiceProvider, user.Id));
     }
 
     private async Task<long> AddPrintAsync(User user, long printer, string externalSource, PrintStatus status = PrintStatus.Printing)

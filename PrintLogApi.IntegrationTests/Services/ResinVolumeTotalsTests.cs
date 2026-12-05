@@ -6,6 +6,7 @@ using PrintLogApi.Models.SortEnums;
 using PrintLogApi.Services;
 using PrintLogApi.Services.Analytics;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Services;
 
@@ -236,8 +237,8 @@ public class ResinVolumeTotalsTests(CustomWebApplicationFactory factory)
         var seeded = await SeedAsync();
         using var scope = factory.Services.CreateScope();
 
-        var page = await scope.ServiceProvider.GetRequiredService<IFilamentService>().GetFilamentSummaryForUser(
-            seeded.UserId, SortDirection.Asc, FilamentSummarySortColumn.MaterialType, 1, 50,
+        var page = await scope.ServiceProvider.GetRequiredService<IFilamentService>().GetFilamentSummaryInWorkspace(
+            TestCallers.For(scope.ServiceProvider, seeded.UserId).PersonalWorkspaceId, SortDirection.Asc, FilamentSummarySortColumn.MaterialType, 1, 50,
             null, null, null, includeInactive: true, showFavoritesOnly: null, showLoadedFilamentOnly: null);
 
         Assert.Equal(Filament.SourceMeasurement.Volume, page.Items!.Single(f => f.Id == seeded.BottleId).Source);
