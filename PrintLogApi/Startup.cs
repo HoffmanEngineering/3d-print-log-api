@@ -57,7 +57,8 @@ public class Startup
     // This method gets called by the runtime. Use this method to add services to the container.
     public void ConfigureServices(IServiceCollection services)
     {
-        services.AddControllers()
+        // A workspace the caller is not a member of is a 404, like a missing resource.
+        services.AddControllers(options => options.Filters.Add<global::PrintLogApi.Workspaces.WorkspaceExceptionFilter>())
             .AddJsonOptions(options =>
             {
                 // Insert, not assign: the chain already holds ASP.NET Core's
@@ -283,6 +284,9 @@ public class Startup
         services.AddHostedService<Services.SlicerSettings.CuraSettingsRetentionJob>();
         // Fills in personal workspaces for what the previous app version wrote during a deploy.
         services.AddHostedService<global::PrintLogApi.Workspaces.WorkspaceCatchUpService>();
+        services.AddScoped<global::PrintLogApi.Workspaces.IWorkspaceCallers, global::PrintLogApi.Workspaces.WorkspaceCallers>();
+        services.AddScoped<global::PrintLogApi.Workspaces.IWorkspaceContext, global::PrintLogApi.Workspaces.WorkspaceContext>();
+        services.AddSingleton<global::PrintLogApi.Workspaces.IWorkspaceAccess, global::PrintLogApi.Workspaces.WorkspaceAccess>();
         // Deletes accounts once their deactivation grace period is over. Replaced the Azure
         // Function that called the anonymous DELETE /api/Users/pending-deactivation.
         services.AddPendingUserDeletion(Configuration, Environment);

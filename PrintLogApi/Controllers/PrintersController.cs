@@ -13,6 +13,7 @@ using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Printer;
 using PrintLogApi.PrinterCatalog;
 using PrintLogApi.Services;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Controllers;
 
@@ -33,7 +34,8 @@ public class PrintersController(
     HybridCache cache,
     CachedComputation computation,
     ICacheVersionService cacheVersionService,
-    TimeProvider timeProvider) : ControllerBase
+    TimeProvider timeProvider,
+    IWorkspaceContext workspaceContext) : ControllerBase
 {
     private const string DEFAULT_PRINTER_CATEGORY_NICKNAME = PrinterService.DefaultPrinterCategoryNickname;
     private const string PRINTER_SUMMARY_CACHE_PREFIX = "printer_summary_";
@@ -61,6 +63,10 @@ public class PrintersController(
         {
             return Unauthorized();
         }
+
+        // Refuses a workspace the caller is not a member of (404). The list itself moves to the
+        // active workspace in the printer conversion.
+        _ = await workspaceContext.GetCallerAsync(HttpContext.RequestAborted);
 
         var version = cacheVersionService.GetUserCacheVersion(userId.Value);
         var cacheKey = GeneratePrinterCacheKey(userId.Value, version, pagingRequest, searchText, includeInactive);
