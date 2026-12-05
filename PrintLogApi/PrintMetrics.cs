@@ -72,14 +72,19 @@ public static class PrintMetrics
             FilamentProfile.UsageRowMg);
 
     /// <summary>
-    /// <see cref="MaterialMgExpr"/> counting only the rows a user may see: no linked spool, or
-    /// one they own. `no linked spool OR an owned one`, not `linked AND owned`: an unlinked row
-    /// is legitimate untracked material. For the analytics tabs that read the user's printers.
+    /// <see cref="MaterialMgExpr"/> counting only the rows whose spool belongs with the print: no
+    /// linked spool, or one in the workspace of the print's printer (the rule of
+    /// <see cref="Services.SpoolOwnership.UsageRowCounts"/>). `no linked spool OR an in-workspace
+    /// one`, not `linked AND in-workspace`: an unlinked row is legitimate untracked material. For
+    /// the analytics tabs that read the user's printers. The comparison goes through the row's own
+    /// navigations, never the outer print, so a grouped splice adds joins rather than an outer
+    /// reference inside an aggregate (SQL Server error 8124).
     /// </summary>
-    public static Expression<Func<Print, long>> OwnedMaterialMgExpr(long userId) =>
+    public static Expression<Func<Print, long>> OwnedMaterialMgExpr { get; } =
         ExpressionSplice.Inline<Print, Func<PrintFilament, double>, long>(
             (p, row) => p.FilamentUsage!
-                    .Where(pf => pf.Filament == null || pf.Filament.CreatedById == userId)
+                    .Where(pf => pf.Filament == null
+                        || (pf.Print.Printer.WorkspaceId != null && pf.Filament.WorkspaceId == pf.Print.Printer.WorkspaceId))
                     .Sum(pf => (long)Math.Round(row(pf)))
                 + (p.FilamentUsageMg.HasValue && p.FilamentUsageMg > 0 ? p.FilamentUsageMg.Value
                    : p.EstimatedFilamentUsageMg.HasValue && p.EstimatedFilamentUsageMg > 0 ? p.EstimatedFilamentUsageMg.Value
@@ -127,13 +132,15 @@ public static class PrintMetrics
             FilamentProfile.UsageRowMl);
 
     /// <summary>
-    /// <see cref="MaterialMlExpr"/> counting only the rows a user may see, by the same rule as
-    /// <see cref="OwnedMaterialMgExpr"/>: no linked spool, or one they own.
+    /// <see cref="MaterialMlExpr"/> counting only the rows whose spool belongs with the print, by
+    /// the same rule as <see cref="OwnedMaterialMgExpr"/>: no linked spool, or one in the
+    /// workspace of the print's printer.
     /// </summary>
-    public static Expression<Func<Print, double>> OwnedMaterialMlExpr(long userId) =>
+    public static Expression<Func<Print, double>> OwnedMaterialMlExpr { get; } =
         ExpressionSplice.Inline<Print, Func<PrintFilament, double>, double>(
             (p, row) => p.FilamentUsage!
-                .Where(pf => pf.Filament == null || pf.Filament.CreatedById == userId)
+                .Where(pf => pf.Filament == null
+                    || (pf.Print.Printer.WorkspaceId != null && pf.Filament.WorkspaceId == pf.Print.Printer.WorkspaceId))
                 .Sum(pf => row(pf)),
             FilamentProfile.UsageRowMl);
 

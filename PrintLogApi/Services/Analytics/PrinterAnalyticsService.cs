@@ -25,7 +25,7 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
     public static bool ShouldSkipMaintenanceTotals(int rowCount) =>
         rowCount > AnalyticsService.MaxSeriesRows;
 
-    public async Task<PrintersResponse> GetPrinters(long userId, AnalyticsFilter filter, CancellationToken ct)
+    public async Task<PrintersResponse> GetPrinters(long userId, long workspaceId, AnalyticsFilter filter, CancellationToken ct)
     {
         // ONE clock read per request, taken here at the entry point and threaded down. A
         // request can compute two windows (current and previous), and each of those closes an
@@ -33,12 +33,12 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
         // measure its two halves against two different instants.
         var now = timeProvider.GetUtcNow();
 
-        var current = await Compute(userId, filter, now, ct);
+        var current = await Compute(userId, workspaceId, filter, now, ct);
 
         var previousFilter = PreviousWindow.For(filter, now);
         if (previousFilter is null) return current;
 
-        var previous = await Compute(userId, previousFilter, now, ct);
+        var previous = await Compute(userId, workspaceId, previousFilter, now, ct);
 
         // Fleet utilization is the tab's only scalar tile; the per-printer rows are a table,
         // not tiles, and a delta column there is a different feature.
@@ -57,18 +57,18 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
     /// computations behind one response cannot disagree about when "now" was.
     /// </param>
     private async Task<PrintersResponse> Compute(
-        long userId, AnalyticsFilter filter, DateTimeOffset now, CancellationToken ct)
+        long userId, long workspaceId, AnalyticsFilter filter, DateTimeOffset now, CancellationToken ct)
     {
         filter.TryResolveTimeZone(out var zone);
         zone ??= TimeZoneInfo.Utc;
         var granularity = filter.ResolveGranularity();
 
-        var scoped = AnalyticsQueryScope.Scope(
-            context.Prints.AsNoTracking(), userId, filter, filter.FromDate, filter.ToDate);
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            context.Prints.AsNoTracking(), workspaceId, filter, filter.FromDate, filter.ToDate);
 
         var coverage = new CoverageBuilder("printers");
 
-        var owned = context.Printers.AsNoTracking().Where(p => p.UserId == userId);
+        var owned = context.Printers.AsNoTracking().Where(p => p.WorkspaceId == workspaceId);
         if (filter.PrinterIds.Count > 0)
             owned = owned.Where(p => filter.PrinterIds.Contains(p.Id));
 
@@ -106,7 +106,7 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
                 MaterialMg = g.Sum(material),
                 // Resin by volume (#294), on the same ownership rule.
                 MaterialMl = g.Sum(milliliters),
-            }, PrintMetrics.OwnedMaterialMgExpr(userId), PrintMetrics.OwnedMaterialMlExpr(userId))
+            }, PrintMetrics.OwnedMaterialMgExpr, PrintMetrics.OwnedMaterialMlExpr)
             .ToDictionaryAsync(x => x.PrinterId, ct);
 
         // Intervals for utilization, plus the per-bucket time series: both need per-print
@@ -153,15 +153,15 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
 
         var utilizationIntervals = seriesTruncated
             ? new List<(long PrinterId, DateTimeOffset Start, int Duration, int Count)>()
-            : await LoadUtilizationIntervals(userId, filter, windowFrom, windowTo, ct);
+            : await LoadUtilizationIntervals(workspaceId, filter, windowFrom, windowTo, ct);
 
-        var maintenance = await LoadMaintenance(userId, filter, zone, coverage, ct);
+        var maintenance = await LoadMaintenance(workspaceId, filter, zone, coverage, ct);
 
         // Money comes from its OWN uncapped read. Summing the capped event list would make a
         // user past 500 entries under-report their spend with nothing on screen to say so.
-        var maintenanceByPrinter = await LoadMaintenanceTotals(userId, filter, coverage, ct);
+        var maintenanceByPrinter = await LoadMaintenanceTotals(workspaceId, filter, coverage, ct);
 
-        var costProjection = await AnalyticsCostProjection.Project(context, userId, scoped, ct);
+        var costProjection = await AnalyticsCostProjection.Project(context, userId, workspaceId, scoped, ct);
         if (costProjection.RowCapExceeded)
             coverage.Exclude(ExclusionReason.RowCapExceeded, costProjection.PrintCount);
         else
@@ -263,13 +263,13 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
     /// </summary>
     private async Task<List<(long PrinterId, DateTimeOffset Start, int Duration, int Count)>>
         LoadUtilizationIntervals(
-            long userId, AnalyticsFilter filter,
+            long workspaceId, AnalyticsFilter filter,
             DateTimeOffset windowFrom, DateTimeOffset windowTo, CancellationToken ct)
     {
         // Same tenant and same filters, deliberately WITHOUT the range: the range is what
         // this method has to widen.
-        var unranged = AnalyticsQueryScope.Scope(
-            context.Prints.AsNoTracking(), userId, filter, null, null)
+        var unranged = AnalyticsQueryScope.ForWorkspace(
+            context.Prints.AsNoTracking(), workspaceId, filter, null, null)
             .Where(p => p.StartDate != null);
 
         // Projected as int? so this is a plain SQL MAX that yields NULL on an empty set.
@@ -347,10 +347,10 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
     /// Shared by both maintenance reads so the money and the event list can never be filtered
     /// differently.
     /// </summary>
-    private IQueryable<PrinterMaintenance> MaintenanceQuery(long userId, AnalyticsFilter filter)
+    private IQueryable<PrinterMaintenance> MaintenanceQuery(long workspaceId, AnalyticsFilter filter)
     {
         var query = context.PrinterMaintenance.AsNoTracking()
-            .Where(m => m.Printer.UserId == userId && m.Done);
+            .Where(m => m.Printer.WorkspaceId == workspaceId && m.Done);
 
         if (filter.PrinterIds.Count > 0)
             query = query.Where(m => filter.PrinterIds.Contains(m.PrinterId));
@@ -366,9 +366,9 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
     /// PriceValue is free text and must go through ParseInvariant.
     /// </summary>
     private async Task<Dictionary<long, decimal?>> LoadMaintenanceTotals(
-        long userId, AnalyticsFilter filter, CoverageBuilder coverage, CancellationToken ct)
+        long workspaceId, AnalyticsFilter filter, CoverageBuilder coverage, CancellationToken ct)
     {
-        var query = MaintenanceQuery(userId, filter);
+        var query = MaintenanceQuery(workspaceId, filter);
 
         // Uncapped relative to the 500-event DISPLAY limit, but still bounded: "we removed
         // one cap" is not a licence to materialize without limit (spec §6.4). Two narrow
@@ -401,9 +401,9 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
     }
 
     private async Task<IReadOnlyList<MaintenanceEvent>> LoadMaintenance(
-        long userId, AnalyticsFilter filter, TimeZoneInfo zone, CoverageBuilder coverage, CancellationToken ct)
+        long workspaceId, AnalyticsFilter filter, TimeZoneInfo zone, CoverageBuilder coverage, CancellationToken ct)
     {
-        var query = MaintenanceQuery(userId, filter);
+        var query = MaintenanceQuery(workspaceId, filter);
 
         var total = await query.CountAsync(ct);
         if (total > MaxMaintenanceEvents)

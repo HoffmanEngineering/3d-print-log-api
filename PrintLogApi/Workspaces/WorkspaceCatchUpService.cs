@@ -141,33 +141,52 @@ public sealed class WorkspaceCatchUpService(
         }
     }
 
-    private static async Task<int> FillWorkspaceIdsAsync(PrintLogContext db, CancellationToken ct)
+    private async Task<int> FillWorkspaceIdsAsync(PrintLogContext db, CancellationToken ct)
     {
         var personal = db.Workspaces.Where(w => w.Kind == WorkspaceKind.Personal);
         var rows = 0;
 
-        rows += await db.Printers
+        rows += await FillAsync("Printers", () => db.Printers
             .Where(x => x.WorkspaceId == null && personal.Any(w => w.CreatedById == x.UserId))
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.UserId).Select(w => (long?)w.Id).FirstOrDefault()), ct);
-        rows += await db.Filaments
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.UserId).Select(w => (long?)w.Id).FirstOrDefault()), ct), ct);
+        rows += await FillAsync("Filaments", () => db.Filaments
             .Where(x => x.WorkspaceId == null && personal.Any(w => w.CreatedById == x.CreatedById))
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.CreatedById).Select(w => (long?)w.Id).FirstOrDefault()), ct);
-        rows += await db.Projects
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.CreatedById).Select(w => (long?)w.Id).FirstOrDefault()), ct), ct);
+        rows += await FillAsync("Projects", () => db.Projects
             .Where(x => x.WorkspaceId == null && personal.Any(w => w.CreatedById == x.CreatedById))
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.CreatedById).Select(w => (long?)w.Id).FirstOrDefault()), ct);
-        rows += await db.DeviceGrants
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.CreatedById).Select(w => (long?)w.Id).FirstOrDefault()), ct), ct);
+        rows += await FillAsync("DeviceGrants", () => db.DeviceGrants
             .Where(x => x.WorkspaceId == null && personal.Any(w => w.CreatedById == x.UserId))
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.UserId).Select(w => (long?)w.Id).FirstOrDefault()), ct);
-        rows += await db.Connections
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.UserId).Select(w => (long?)w.Id).FirstOrDefault()), ct), ct);
+        rows += await FillAsync("Connections", () => db.Connections
             .Where(x => x.WorkspaceId == null && personal.Any(w => w.CreatedById == x.UserId))
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.UserId).Select(w => (long?)w.Id).FirstOrDefault()), ct);
-        rows += await db.SpoolmanConnections
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.UserId).Select(w => (long?)w.Id).FirstOrDefault()), ct), ct);
+        rows += await FillAsync("SpoolmanConnections", () => db.SpoolmanConnections
             .Where(x => x.WorkspaceId == null && personal.Any(w => w.CreatedById == x.UserId))
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.UserId).Select(w => (long?)w.Id).FirstOrDefault()), ct);
-        rows += await db.WebhookSubscriptions
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.UserId).Select(w => (long?)w.Id).FirstOrDefault()), ct), ct);
+        rows += await FillAsync("WebhookSubscriptions", () => db.WebhookSubscriptions
             .Where(x => x.WorkspaceId == null && personal.Any(w => w.CreatedById == x.UserId))
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.UserId).Select(w => (long?)w.Id).FirstOrDefault()), ct);
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.UserId).Select(w => (long?)w.Id).FirstOrDefault()), ct), ct);
 
         return rows;
+    }
+
+    /// <summary>
+    /// One table's statement. A failure (a unique-index collision, a timeout on a busy database)
+    /// is logged and reported, and the remaining tables are still filled: one bad table must not
+    /// leave the others' rows without a workspace until the next run.
+    /// </summary>
+    private async Task<int> FillAsync(string table, Func<Task<int>> fill, CancellationToken ct)
+    {
+        try
+        {
+            return await fill();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Workspace catch-up could not fill {Table}", table);
+            telemetry.TrackException(ex, new Dictionary<string, string> { ["Operation"] = "WorkspaceCatchUp", ["Table"] = table });
+            return 0;
+        }
     }
 }

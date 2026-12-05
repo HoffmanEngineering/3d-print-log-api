@@ -2,6 +2,7 @@
 using PrintLogApi.Email;
 using PrintLogApi.IntegrationTests.Email;
 using PrintLogApi.IntegrationTests.Email.Campaigns;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services;
@@ -58,7 +59,7 @@ public class YearRecapCalculatorTests : IClassFixture<CustomWebApplicationFactor
         var from = EmailTimeZones.AtLocal(new DateOnly(2026, 1, 1), 0, TimeZoneInfo.Utc);
         var to = EmailTimeZones.AtLocal(new DateOnly(2027, 1, 1), 0, TimeZoneInfo.Utc);
         var overview = await scope.ServiceProvider.GetRequiredService<IAnalyticsService>()
-            .GetOverview(user.Id, new AnalyticsFilter { FromDate = from, ToDate = to, TimeZone = "UTC" }, Ct);
+            .GetOverview(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, new AnalyticsFilter { FromDate = from, ToDate = to, TimeZone = "UTC" }, Ct);
 
         Assert.NotNull(stats);
         Assert.Equal(YearRecapStats.CurrentSchemaVersion, stats.SchemaVersion);

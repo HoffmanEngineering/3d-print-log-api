@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Subscription;
 using PrintLogApi.Services;
@@ -70,7 +71,7 @@ public class MediaStorageQuotaTests(CustomWebApplicationFactory factory)
 
         var printer = await CreatePrinterAsync(context, userId, ct);
         using var png = MakePng(120, 120);
-        var image = await images.AddImageAsync(printer.Id, png, userId, ct);
+        var image = await images.AddImageAsync(printer.Id, png, TestCallers.For(scope.ServiceProvider, userId), ct);
 
         var stored = await context.PrinterImages
             .AsNoTracking()
@@ -101,7 +102,7 @@ public class MediaStorageQuotaTests(CustomWebApplicationFactory factory)
 
         var printer = await CreatePrinterAsync(context, owner, ct);
         using var png = MakePng(120, 120);
-        var image = await images.AddImageAsync(printer.Id, png, owner, ct);
+        var image = await images.AddImageAsync(printer.Id, png, TestCallers.For(scope.ServiceProvider, owner), ct);
 
         var otherWorkspace = await PersonalWorkspaces.GetOrCreateAsync(context, other, ct);
         var otherBefore = await quota.GetUsedBytesAsync(otherWorkspace, ct);
@@ -128,7 +129,7 @@ public class MediaStorageQuotaTests(CustomWebApplicationFactory factory)
 
         var printer = await CreatePrinterAsync(context, userId, ct);
         using var png = MakePng(120, 120);
-        await images.AddImageAsync(printer.Id, png, userId, ct);
+        await images.AddImageAsync(printer.Id, png, TestCallers.For(scope.ServiceProvider, userId), ct);
 
         var client = _factory.CreateClient();
         var resp = await client.SendAsync(AuthenticatedRequest(HttpMethod.Get, "/api/Subscription/me"), ct);

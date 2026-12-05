@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Exceptions;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
 using SkiaSharp;
@@ -87,7 +88,7 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
 
         using var png = MakePng();
         await Assert.ThrowsAsync<DoesNotExistException>(() =>
-            f.Service.AddImageAsync(foreign.Id, png, f.UserId, ct));
+            f.Service.AddImageAsync(foreign.Id, png, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct));
     }
 
     [Fact]
@@ -98,7 +99,7 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         using var scope = f.Scope;
 
         using var png = MakePng();
-        var image = await f.Service.AddImageAsync(f.Printer.Id, png, f.UserId, ct);
+        var image = await f.Service.AddImageAsync(f.Printer.Id, png, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
 
         Assert.True(image.IsDefault);
         Assert.Equal(0, image.DisplayOrder);
@@ -115,7 +116,7 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         using var encoded = SKImage.FromBitmap(bitmap).Encode(SKEncodedImageFormat.Png, 100);
         using var png = new MemoryStream(encoded.ToArray());
 
-        var image = await f.Service.AddImageAsync(f.Printer.Id, png, f.UserId, ct);
+        var image = await f.Service.AddImageAsync(f.Printer.Id, png, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
 
         Assert.Equal("image/png", image.ContentType);
         var path = await f.Context.Files.Where(x => x.Id == image.FileId).Select(x => x.Path).SingleAsync(ct);
@@ -130,9 +131,9 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         using var scope = f.Scope;
 
         using var first = MakePng();
-        await f.Service.AddImageAsync(f.Printer.Id, first, f.UserId, ct);
+        await f.Service.AddImageAsync(f.Printer.Id, first, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
         using var second = MakePng();
-        var image = await f.Service.AddImageAsync(f.Printer.Id, second, f.UserId, ct);
+        var image = await f.Service.AddImageAsync(f.Printer.Id, second, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
 
         Assert.False(image.IsDefault);
         Assert.Equal(1, image.DisplayOrder);
@@ -148,12 +149,12 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         for (var i = 0; i < SubscriptionLimits.FreeMaxImages; i++)
         {
             using var png = MakePng();
-            await f.Service.AddImageAsync(f.Printer.Id, png, f.UserId, ct);
+            await f.Service.AddImageAsync(f.Printer.Id, png, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
         }
 
         using var overflow = MakePng();
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            f.Service.AddImageAsync(f.Printer.Id, overflow, f.UserId, ct));
+            f.Service.AddImageAsync(f.Printer.Id, overflow, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct));
     }
 
     [Fact]
@@ -167,7 +168,7 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
 
         using var junk = NotAnImage();
         await Assert.ThrowsAsync<InvalidImageException>(() =>
-            f.Service.AddImageAsync(f.Printer.Id, junk, f.UserId, ct));
+            f.Service.AddImageAsync(f.Printer.Id, junk, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct));
 
         // The decode runs before any storage call, so a rejected upload leaves nothing behind.
         Assert.Equal(uploadsBefore, f.Blobs.UploadedBlobNames.Count);
@@ -185,10 +186,10 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         var otherId = await UserIdAsync(f.Context, IntegrationTestSeeder.SecondaryUserOAuthId, ct);
         var foreign = await CreatePrinterAsync(f.Context, otherId, ct);
         using var png = MakePng();
-        var image = await f.Service.AddImageAsync(foreign.Id, png, otherId, ct);
+        var image = await f.Service.AddImageAsync(foreign.Id, png, TestCallers.For(f.Scope.ServiceProvider, otherId), ct);
 
         await Assert.ThrowsAsync<DoesNotExistException>(() =>
-            f.Service.DeleteImageAsync(foreign.Id, image.Id, f.UserId, ct));
+            f.Service.DeleteImageAsync(foreign.Id, image.Id, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct));
     }
 
     [Fact]
@@ -204,14 +205,14 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         var otherId = await UserIdAsync(f.Context, IntegrationTestSeeder.SecondaryUserOAuthId, ct);
         var foreign = await CreatePrinterAsync(f.Context, otherId, ct);
         using var png = MakePng();
-        var image = await f.Service.AddImageAsync(foreign.Id, png, otherId, ct);
+        var image = await f.Service.AddImageAsync(foreign.Id, png, TestCallers.For(f.Scope.ServiceProvider, otherId), ct);
 
         var tracked = await f.Context.PrinterImages.SingleAsync(pi => pi.Id == image.Id, ct);
         tracked.CreatedById = f.UserId;
         await f.Context.SaveChangesAsync(ct);
 
         await Assert.ThrowsAsync<DoesNotExistException>(() =>
-            f.Service.DeleteImageAsync(foreign.Id, image.Id, f.UserId, ct));
+            f.Service.DeleteImageAsync(foreign.Id, image.Id, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct));
     }
 
     [Fact]
@@ -222,11 +223,11 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         using var scope = f.Scope;
 
         using var png = MakePng();
-        var image = await f.Service.AddImageAsync(f.Printer.Id, png, f.UserId, ct);
+        var image = await f.Service.AddImageAsync(f.Printer.Id, png, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
         var fileId = image.FileId;
         var deletesBefore = f.Blobs.DeletedBlobNames.Count;
 
-        await f.Service.DeleteImageAsync(f.Printer.Id, image.Id, f.UserId, ct);
+        await f.Service.DeleteImageAsync(f.Printer.Id, image.Id, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
 
         Assert.False(await f.Context.PrinterImages.AnyAsync(pi => pi.Id == image.Id, ct));
         Assert.False(await f.Context.Files.AnyAsync(x => x.Id == fileId, ct));
@@ -241,11 +242,11 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         using var scope = f.Scope;
 
         using var a = MakePng();
-        var first = await f.Service.AddImageAsync(f.Printer.Id, a, f.UserId, ct);
+        var first = await f.Service.AddImageAsync(f.Printer.Id, a, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
         using var b = MakePng();
-        var second = await f.Service.AddImageAsync(f.Printer.Id, b, f.UserId, ct);
+        var second = await f.Service.AddImageAsync(f.Printer.Id, b, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
 
-        await f.Service.DeleteImageAsync(f.Printer.Id, first.Id, f.UserId, ct);
+        await f.Service.DeleteImageAsync(f.Printer.Id, first.Id, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
 
         var promoted = await f.Context.PrinterImages
             .AsNoTracking().SingleAsync(pi => pi.Id == second.Id, ct);
@@ -262,12 +263,12 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         using var scope = f.Scope;
 
         using var a = MakePng();
-        var first = await f.Service.AddImageAsync(f.Printer.Id, a, f.UserId, ct);
+        var first = await f.Service.AddImageAsync(f.Printer.Id, a, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
         using var b = MakePng();
-        await f.Service.AddImageAsync(f.Printer.Id, b, f.UserId, ct);
+        await f.Service.AddImageAsync(f.Printer.Id, b, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            f.Service.ReorderImagesAsync(f.Printer.Id, new[] { first.Id }, f.UserId, ct));
+            f.Service.ReorderImagesAsync(f.Printer.Id, new[] { first.Id }, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct));
     }
 
     [Fact]
@@ -278,12 +279,12 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         using var scope = f.Scope;
 
         using var a = MakePng();
-        var first = await f.Service.AddImageAsync(f.Printer.Id, a, f.UserId, ct);
+        var first = await f.Service.AddImageAsync(f.Printer.Id, a, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
         using var b = MakePng();
-        await f.Service.AddImageAsync(f.Printer.Id, b, f.UserId, ct);
+        await f.Service.AddImageAsync(f.Printer.Id, b, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            f.Service.ReorderImagesAsync(f.Printer.Id, new[] { first.Id, first.Id }, f.UserId, ct));
+            f.Service.ReorderImagesAsync(f.Printer.Id, new[] { first.Id, first.Id }, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct));
     }
 
     [Fact]
@@ -294,12 +295,12 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         using var scope = f.Scope;
 
         using var a = MakePng();
-        var first = await f.Service.AddImageAsync(f.Printer.Id, a, f.UserId, ct);
+        var first = await f.Service.AddImageAsync(f.Printer.Id, a, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
         using var b = MakePng();
-        var second = await f.Service.AddImageAsync(f.Printer.Id, b, f.UserId, ct);
+        var second = await f.Service.AddImageAsync(f.Printer.Id, b, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
 
         await f.Service.ReorderImagesAsync(
-            f.Printer.Id, new[] { second.Id, first.Id }, f.UserId, ct);
+            f.Printer.Id, new[] { second.Id, first.Id }, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
 
         var order = await f.Context.PrinterImages
             .AsNoTracking()
@@ -321,11 +322,11 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         var otherId = await UserIdAsync(f.Context, IntegrationTestSeeder.SecondaryUserOAuthId, ct);
         var foreign = await CreatePrinterAsync(f.Context, otherId, ct);
         using var png = MakePng();
-        var image = await f.Service.AddImageAsync(foreign.Id, png, otherId, ct);
+        var image = await f.Service.AddImageAsync(foreign.Id, png, TestCallers.For(f.Scope.ServiceProvider, otherId), ct);
 
         // The owner filter empties the set, so the exact-set check rejects it.
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            f.Service.ReorderImagesAsync(foreign.Id, new[] { image.Id }, f.UserId, ct));
+            f.Service.ReorderImagesAsync(foreign.Id, new[] { image.Id }, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct));
     }
 
     // -- Set default -------------------------------------------------------------------
@@ -338,11 +339,11 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         using var scope = f.Scope;
 
         using var a = MakePng();
-        await f.Service.AddImageAsync(f.Printer.Id, a, f.UserId, ct);
+        await f.Service.AddImageAsync(f.Printer.Id, a, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
         using var b = MakePng();
-        var second = await f.Service.AddImageAsync(f.Printer.Id, b, f.UserId, ct);
+        var second = await f.Service.AddImageAsync(f.Printer.Id, b, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
 
-        await f.Service.SetDefaultImageAsync(f.Printer.Id, second.Id, f.UserId, ct);
+        await f.Service.SetDefaultImageAsync(f.Printer.Id, second.Id, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct);
 
         var images = await f.Context.PrinterImages
             .AsNoTracking()
@@ -363,13 +364,13 @@ public class PrinterImageServiceTests(CustomWebApplicationFactory factory)
         var otherId = await UserIdAsync(f.Context, IntegrationTestSeeder.SecondaryUserOAuthId, ct);
         var foreign = await CreatePrinterAsync(f.Context, otherId, ct);
         using var png = MakePng();
-        var image = await f.Service.AddImageAsync(foreign.Id, png, otherId, ct);
+        var image = await f.Service.AddImageAsync(foreign.Id, png, TestCallers.For(f.Scope.ServiceProvider, otherId), ct);
 
         var tracked = await f.Context.PrinterImages.SingleAsync(pi => pi.Id == image.Id, ct);
         tracked.CreatedById = f.UserId;
         await f.Context.SaveChangesAsync(ct);
 
         await Assert.ThrowsAsync<DoesNotExistException>(() =>
-            f.Service.SetDefaultImageAsync(foreign.Id, image.Id, f.UserId, ct));
+            f.Service.SetDefaultImageAsync(foreign.Id, image.Id, TestCallers.For(f.Scope.ServiceProvider, f.UserId), ct));
     }
 }

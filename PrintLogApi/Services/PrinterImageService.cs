@@ -2,6 +2,7 @@
 using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
 using PrintLogApi.Services.PlanLimits;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
@@ -11,20 +12,38 @@ public class PrinterImageService(
     IBlobStorageService blobStorage,
     IImageProcessingService imageProcessing,
     IMediaStorageQuotaService quota,
-    IPlanLimits planLimits) : IPrinterImageService
+    IPlanLimits planLimits,
+    IWorkspaceAccess workspaceAccess) : IPrinterImageService
 {
-    public async Task<PrinterImage> AddImageAsync(
-        long printerId, Stream content, long userId, CancellationToken ct = default)
+    /// <summary>
+    /// The printer, if it is in one of the caller's workspaces (else missing, so these endpoints
+    /// are no existence oracle), and only if the caller's role there may manage printers.
+    /// </summary>
+    private async Task<(long? WorkspaceId, long OwnerId)> RequireManageablePrinterAsync(
+        long printerId, WorkspaceCaller caller, CancellationToken ct)
     {
         var printer = await context.Printers
-                .Where(p => p.Id == printerId && p.UserId == userId)
+                .InWorkspaces(caller.WorkspaceIds)
+                .Where(p => p.Id == printerId)
                 .Select(p => new { p.WorkspaceId, p.UserId })
                 .FirstOrDefaultAsync(ct)
             ?? throw new DoesNotExistException();
 
+        if (!workspaceAccess.Can(caller, printer.WorkspaceId, WorkspaceAction.ManagePrinters))
+            throw new ForbiddenException("Your role in this workspace cannot change printer images.");
+
+        return (printer.WorkspaceId, printer.UserId);
+    }
+
+    public async Task<PrinterImage> AddImageAsync(
+        long printerId, Stream content, WorkspaceCaller caller, CancellationToken ct = default)
+    {
+        var userId = caller.UserId;
+        var printer = await RequireManageablePrinterAsync(printerId, caller, ct);
+
         // The printer's workspace decides both the cap and the quota (spec section 8).
-        var maxImages = PlanLimitValues.For(await planLimits.ForResourceAsync(printer.WorkspaceId, printer.UserId, ct)).MaxImages;
-        var workspaceId = await quota.WorkspaceOfAsync(printer.WorkspaceId, printer.UserId, ct);
+        var maxImages = PlanLimitValues.For(await planLimits.ForResourceAsync(printer.WorkspaceId, printer.OwnerId, ct)).MaxImages;
+        var workspaceId = await quota.WorkspaceOfAsync(printer.WorkspaceId, printer.OwnerId, ct);
 
         // Decode BEFORE touching storage: an invalid upload must not create blobs.
         var processed = await imageProcessing.ProcessAsync(content, ct);
@@ -108,17 +127,16 @@ public class PrinterImageService(
     }
 
     public async Task DeleteImageAsync(
-        long printerId, int imageId, long userId, CancellationToken ct = default)
+        long printerId, int imageId, WorkspaceCaller caller, CancellationToken ct = default)
     {
-        // Ownership is Printer.UserId. PrinterImage.CreatedById records the uploader, so a
-        // predicate on it compiles, reads plausibly, and lets a caller delete an image on a
-        // printer they do not own.
+        // Access comes from the printer's workspace. PrinterImage.CreatedById records the
+        // uploader, so a predicate on it compiles, reads plausibly, and lets a caller delete an
+        // image on a printer they cannot manage.
+        await RequireManageablePrinterAsync(printerId, caller, ct);
         var image = await context.PrinterImages
             .Include(pi => pi.File)
             .Include(pi => pi.ThumbnailFile)
-            .FirstOrDefaultAsync(pi => pi.PrinterId == printerId
-                                    && pi.Id == imageId
-                                    && pi.Printer.UserId == userId, ct)
+            .FirstOrDefaultAsync(pi => pi.PrinterId == printerId && pi.Id == imageId, ct)
             ?? throw new DoesNotExistException();
 
         var blobNames = new[] { image.File?.Path, image.ThumbnailFile?.Path }
@@ -169,10 +187,21 @@ public class PrinterImageService(
     }
 
     public async Task ReorderImagesAsync(
-        long printerId, IList<int> orderedImageIds, long userId, CancellationToken ct = default)
+        long printerId, IList<int> orderedImageIds, WorkspaceCaller caller, CancellationToken ct = default)
     {
+        try
+        {
+            await RequireManageablePrinterAsync(printerId, caller, ct);
+        }
+        catch (DoesNotExistException)
+        {
+            // A printer outside the caller's workspaces has, to them, no images: the mismatch
+            // below has always been this endpoint's answer (400), so Phase 0 keeps it.
+            throw new ArgumentException("Image IDs do not match printer images");
+        }
+
         var images = await context.PrinterImages
-            .Where(pi => pi.PrinterId == printerId && pi.Printer.UserId == userId)
+            .Where(pi => pi.PrinterId == printerId)
             .ToListAsync(ct);
 
         // Exact-set validation, matching the print and filament endpoints. ProjectService
@@ -193,12 +222,12 @@ public class PrinterImageService(
     }
 
     public async Task SetDefaultImageAsync(
-        long printerId, int imageId, long userId, CancellationToken ct = default)
+        long printerId, int imageId, WorkspaceCaller caller, CancellationToken ct = default)
     {
-        var owns = await context.PrinterImages.AnyAsync(
-            pi => pi.PrinterId == printerId && pi.Id == imageId
-               && pi.Printer.UserId == userId, ct);
-        if (!owns) throw new DoesNotExistException();
+        await RequireManageablePrinterAsync(printerId, caller, ct);
+        var exists = await context.PrinterImages.AnyAsync(
+            pi => pi.PrinterId == printerId && pi.Id == imageId, ct);
+        if (!exists) throw new DoesNotExistException();
 
         // One statement, so the filtered unique index never observes two defaults.
         // Clearing and setting via separate tracked updates in a single SaveChangesAsync

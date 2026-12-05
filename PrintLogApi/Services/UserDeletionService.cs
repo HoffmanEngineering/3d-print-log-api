@@ -675,8 +675,18 @@ public class UserDeletionService : IUserDeletionService
                 .ExecuteDeleteAsync();
 
             // Memberships, and the personal workspace once nothing above points at it any more.
-            // Every Workspaces foreign key is NoAction, so these go explicitly. Shared workspaces
-            // the user created or sponsors arrive in Phase 1 and are handled there.
+            // Every Workspaces foreign key is NoAction, so these go explicitly. A shared workspace
+            // where the user is the only member goes with them (spec 9.2); everything in it was
+            // theirs and went above. Found before the memberships go, and by CreatedById too, so a
+            // retry after a partly finished attempt still finds the ones the user created.
+            // Blocking deletion while the user is the last Owner of a workspace with other
+            // members, and sponsorship, arrive with shared workspaces in Phase 1.
+            var soleMemberWorkspaceIds = await _context.Workspaces
+                .Where(w => w.Kind == WorkspaceKind.Shared
+                    && (w.CreatedById == userId || w.Memberships!.Any(m => m.UserId == userId))
+                    && !w.Memberships!.Any(m => m.UserId != userId))
+                .Select(w => w.Id)
+                .ToListAsync();
             await _context.Memberships
                 .Where(m => m.InvitedById == userId)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(m => m.InvitedById, (long?)null));
@@ -684,7 +694,8 @@ public class UserDeletionService : IUserDeletionService
                 .Where(m => m.UserId == userId)
                 .ExecuteDeleteAsync();
             await _context.Workspaces
-                .Where(w => w.Kind == WorkspaceKind.Personal && w.CreatedById == userId)
+                .Where(w => (w.Kind == WorkspaceKind.Personal && w.CreatedById == userId)
+                    || soleMemberWorkspaceIds.Contains(w.Id))
                 .ExecuteDeleteAsync();
 
             // Finally, delete the user

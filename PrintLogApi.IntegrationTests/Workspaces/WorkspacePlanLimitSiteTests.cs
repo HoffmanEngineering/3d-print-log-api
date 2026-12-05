@@ -109,7 +109,7 @@ public class WorkspacePlanLimitSiteTests(SpoolmanConnectionsTests.Factory factor
         using var scope = factory.Services.CreateScope();
         var images = scope.ServiceProvider.GetRequiredService<IPrinterImageService>();
         using var png = MakePng();
-        await images.AddImageAsync(printerId, png, userId, Ct);
+        await images.AddImageAsync(printerId, png, TestCallers.For(scope.ServiceProvider, userId), Ct);
     }
 
     private static MemoryStream MakePng()
@@ -152,6 +152,7 @@ public class WorkspacePlanLimitSiteTests(SpoolmanConnectionsTests.Factory factor
             CreatedDate = DateTime.UtcNow,
         };
         db.Workspaces.Add(workspace);
+        db.Memberships.Add(new Membership { Workspace = workspace, UserId = creatorId, Role = WorkspaceRole.Owner, JoinedAt = DateTime.UtcNow, NotifyPrinterEvents = true });
         await db.SaveChangesAsync(Ct);
         return workspace.Id;
     }

@@ -989,7 +989,7 @@ public class Startup
             });
         });
 
-        services.AddSingleton<IAuthorizationHandler, PrintViewStatusAuthorizationHandler>();
+        services.AddScoped<IAuthorizationHandler, PrintViewStatusAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, UserProfileViewStatusAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, McpUserHandler>();
     }

@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Print;
 using PrintLogApi.Services;
@@ -121,7 +122,7 @@ public class ForeignSpoolUsageTests(CustomWebApplicationFactory factory)
 
         using var scope = _factory.Services.CreateScope();
         var filaments = scope.ServiceProvider.GetRequiredService<IFilamentService>();
-        Assert.Equal(expected / 1000.0, await filaments.GetRemainingGramsForMcp(victim.User.Id, victim.Filament.Id, Ct));
+        Assert.Equal(expected / 1000.0, await filaments.GetRemainingGramsForMcp(TestCallers.For(scope.ServiceProvider, victim.User.Id), victim.Filament.Id, Ct));
     }
 
     [Fact]

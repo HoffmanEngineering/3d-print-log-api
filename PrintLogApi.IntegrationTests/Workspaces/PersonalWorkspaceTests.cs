@@ -214,6 +214,41 @@ public class PersonalWorkspaceTests(CustomWebApplicationFactory factory) : IClas
     }
 
     [Fact]
+    public async Task CatchUp_AFailingTable_StillFillsTheOthers()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+        var (user, printerId, filamentId, projectId) = await SeedRowsWithoutWorkspaceAsync(db);
+
+        // Two of the user's spools carry the same number, so filling the Filaments table violates
+        // the (WorkspaceId, SpoolNumber) index. The tables after it must still be filled.
+        var twin = NewSpool(user.Id);
+        db.Filaments.Add(twin);
+        await db.SaveChangesAsync(Ct);
+        await db.Filaments.Where(f => f.Id == filamentId || f.Id == twin.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.WorkspaceId, (long?)null).SetProperty(f => f.SpoolNumber, 7), Ct);
+        await db.Memberships.Where(m => m.UserId == user.Id).ExecuteDeleteAsync(Ct);
+        await db.Workspaces.Where(w => w.CreatedById == user.Id).ExecuteDeleteAsync(Ct);
+        db.ChangeTracker.Clear();
+
+        try
+        {
+            await NewCatchUp().RunOnceAsync(Ct);
+
+            var workspace = await db.Workspaces.AsNoTracking().SingleAsync(w => w.CreatedById == user.Id, Ct);
+            Assert.Equal(workspace.Id, await db.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).SingleAsync(Ct));
+            Assert.Equal(workspace.Id, await db.Projects.Where(p => p.Id == projectId).Select(p => p.WorkspaceId).SingleAsync(Ct));
+            Assert.Null(await db.Filaments.Where(f => f.Id == filamentId).Select(f => f.WorkspaceId).SingleAsync(Ct));
+        }
+        finally
+        {
+            // The Filaments statement covers every user's rows, so the collision would fail it in
+            // the other catch-up tests on this database too.
+            await db.Filaments.Where(f => f.Id == twin.Id).ExecuteDeleteAsync(Ct);
+        }
+    }
+
+    [Fact]
     public async Task CatchUp_IsIdempotent()
     {
         using var scope = _factory.Services.CreateScope();

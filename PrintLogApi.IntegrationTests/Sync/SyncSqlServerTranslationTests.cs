@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PrintLogApi.IntegrationTests.Email;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Services.Sync;
 using Xunit;
@@ -66,7 +67,7 @@ public class SyncSqlServerTranslationTests
 
     /// <summary>
     /// EF Core 10 turns each correlated <c>FirstOrDefault</c> into a LEFT JOIN over a
-    /// <c>ROW_NUMBER()</c> partitioned by printer, filtered to the user's rows: one statement,
+    /// <c>ROW_NUMBER()</c> partitioned by printer, filtered to the workspace's prints: one statement,
     /// one pass per subquery, however many printers there are.
     /// </summary>
     [Fact]
@@ -79,7 +80,11 @@ public class SyncSqlServerTranslationTests
         // and the two open-maintenance figures are scalar subqueries, not joins.
         Assert.Equal(3, CountOf(sql, "ROW_NUMBER() OVER(PARTITION BY"));
         Assert.Equal(3, CountOf(sql, "[row] <= 1"));
-        Assert.Equal(3, CountOf(sql, "].[CreatedById] = @userId"));
+        // The print-time sum and the current and last print are each bounded to the workspace's
+        // prints before ROW_NUMBER partitions them, as they were to the user's before workspaces:
+        // unbounded, they would number every print in the table on each snapshot miss. The
+        // fourth is the printers' own filter.
+        Assert.Equal(4, CountOf(sql, "].[WorkspaceId] = @workspaceId"));
         Assert.DoesNotContain("OUTER APPLY", sql);
     }
 
@@ -195,9 +200,10 @@ public class SyncSqlServerTests(EmailPipelineSqlServerTests.SqlServerFactory fac
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
-            var snapshot = await SyncSnapshotService.LoadCoreAsync(db, userId, null, Ct);
-            var totals = await SyncSnapshotService.LoadTotalsAsync(db, userId, SyncMonth.Containing(now, SyncZone.Utc), Ct);
-            var connections = await SyncSnapshotService.LoadConnectionsAsync(db, userId, now, Ct);
+            var workspaceId = TestCallers.For(scope.ServiceProvider, userId).PersonalWorkspaceId;
+            var snapshot = await SyncSnapshotService.LoadCoreAsync(db, workspaceId, null, Ct);
+            var totals = await SyncSnapshotService.LoadTotalsAsync(db, workspaceId, SyncMonth.Containing(now, SyncZone.Utc), Ct);
+            var connections = await SyncSnapshotService.LoadConnectionsAsync(db, workspaceId, now, Ct);
 
             var printer = Assert.Single(snapshot.Printers);
             Assert.Equal("Printing", printer.CurrentPrint?.Title);

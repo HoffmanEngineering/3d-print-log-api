@@ -13,8 +13,17 @@ public sealed record PrintStartedEvent
 {
     public required long UserId { get; init; }
 
-    /// <summary>The printer the job runs on. Must belong to <see cref="UserId"/>.</summary>
+    /// <summary>
+    /// The printer the job runs on. <see cref="UserId"/> must be able to log prints in its
+    /// workspace, and that workspace must be <see cref="WorkspaceId"/> when one is given.
+    /// </summary>
     public required long PrinterId { get; init; }
+
+    /// <summary>
+    /// The workspace the reporting credential is bound to (a Spoolman connection's, a device's),
+    /// or null for a user API key.
+    /// </summary>
+    public long? WorkspaceId { get; init; }
 
     public required PrintSource Source { get; init; }
 

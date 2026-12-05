@@ -69,12 +69,12 @@ public class FilamentSqlServerTranslationTests(CustomWebApplicationFactory facto
     }
 
     /// <summary>
-    /// Only usage rows whose print belongs to the spool's owner count (SpoolOwnership). The rule
-    /// compares owner ids through the usage row's own joins, so the subquery's only reference to
-    /// the outer spool stays the correlation on its id.
+    /// Only usage rows whose print's printer is in the spool's workspace count (SpoolOwnership).
+    /// The rule compares workspace ids through the usage row's own joins, so the subquery's only
+    /// reference to the outer spool stays the correlation on its id.
     /// </summary>
     [Fact]
-    public void FilamentSummary_UsageAggregate_FiltersOnOwnersWithoutAnOuterReference()
+    public void FilamentSummary_UsageAggregate_FiltersOnWorkspacesWithoutAnOuterReference()
     {
         var sql = SummarySql();
 
@@ -86,8 +86,8 @@ public class FilamentSqlServerTranslationTests(CustomWebApplicationFactory facto
         var where = subquery[subquery.IndexOf("WHERE", StringComparison.Ordinal)..];
 
         Assert.Contains("INNER JOIN [Prints]", subquery);
-        Assert.Contains("[CreatedById]", where);
-        Assert.Contains("[UserId]", where);
+        Assert.Contains("[Printers]", subquery);
+        Assert.Contains("[WorkspaceId]", where);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(where, @"\[f\]\."));
         Assert.Contains("[f].[Id] = ", where);
     }

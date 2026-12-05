@@ -2,6 +2,7 @@
 using System.Net;
 using CsvHelper.Configuration;
 using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Comments;
 using PrintLogApi.Models.DTOs.Filament;
@@ -999,8 +1000,8 @@ public class PrintsControllerTests : IClassFixture<CustomWebApplicationFactory>
         await using var destination = new MemoryStream();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => printService.WritePrintReportAsCsvForUser(
-                IntegrationTestSeeder.TestUserId, destination, cts.Token));
+            () => printService.WritePrintReportAsCsvForWorkspace(
+                TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId).PersonalWorkspaceId, destination, cts.Token));
 
         // Nothing was flushed on the way out. A failure that reaches the destination starts the
         // response and locks in a 200, so the writers are abandoned rather than disposed on the

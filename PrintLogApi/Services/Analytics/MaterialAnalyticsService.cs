@@ -160,9 +160,9 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
     /// <see cref="StatsQuery"/>.</para>
     /// </summary>
     public static IQueryable<AdjustmentQueryRow> AdjustmentsQuery(
-        IQueryable<FilamentAdjustment> adjustments, long userId, AnalyticsFilter filter)
+        IQueryable<FilamentAdjustment> adjustments, long workspaceId, AnalyticsFilter filter)
     {
-        var scoped = adjustments.Where(a => a.Filament.CreatedById == userId);
+        var scoped = adjustments.Where(a => a.Filament.WorkspaceId == workspaceId);
 
         if (filter.HasRange)
         {
@@ -195,7 +195,7 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
                 amount(a)), FilamentProfile.AdjustmentAmountMg, AdjustmentDate);
     }
 
-    public async Task<MaterialsResponse> GetMaterials(long userId, AnalyticsFilter filter, CancellationToken ct)
+    public async Task<MaterialsResponse> GetMaterials(long userId, long workspaceId, AnalyticsFilter filter, CancellationToken ct)
     {
         // ONE clock read per request, taken here at the entry point and threaded down. A
         // request can compute two windows (current and previous), and each of those closes an
@@ -203,13 +203,13 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
         // measure its two halves against two different instants.
         var now = timeProvider.GetUtcNow();
 
-        var current = await Compute(userId, filter, now, includeAdjustments: true, ct);
+        var current = await Compute(userId, workspaceId, filter, now, includeAdjustments: true, ct);
 
         var previousFilter = PreviousWindow.For(filter, now);
         if (previousFilter is null) return current;
 
         // Only its waste figures are read, and those are prints alone.
-        var previous = await Compute(userId, previousFilter, now, includeAdjustments: false, ct);
+        var previous = await Compute(userId, workspaceId, previousFilter, now, includeAdjustments: false, ct);
 
         // The two waste figures are this tab's scalar tiles. Burn rate and runway are
         // deliberately excluded: both already describe a trailing window, so a delta against
@@ -236,7 +236,7 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
     /// False for the previous window, whose waste figures are all that is read from it.
     /// </param>
     private async Task<MaterialsResponse> Compute(
-        long userId, AnalyticsFilter filter, DateTimeOffset now, bool includeAdjustments, CancellationToken ct)
+        long userId, long workspaceId, AnalyticsFilter filter, DateTimeOffset now, bool includeAdjustments, CancellationToken ct)
     {
         // `now` is the caller's single clock read (see the entry point above). The burn-rate
         // window Runway measures is anchored to the same instant the series ends at, so a
@@ -247,8 +247,8 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
         zone ??= TimeZoneInfo.Utc;
         var granularity = filter.ResolveGranularity();
 
-        var scoped = AnalyticsQueryScope.Scope(
-            context.Prints.AsNoTracking(), userId, filter, filter.FromDate, filter.ToDate);
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            context.Prints.AsNoTracking(), workspaceId, filter, filter.FromDate, filter.ToDate);
 
         var stats = await StatsQuery(scoped).FirstOrDefaultAsync(ct) ?? MaterialScopeStats.Empty;
 
@@ -274,7 +274,7 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
         if (includeAdjustments && AdjustmentsApply(filter))
         {
             var budget = AnalyticsService.MaxSeriesRows - stats.UsageRows;
-            var loaded = await AdjustmentsQuery(context.FilamentAdjustments.AsNoTracking(), userId, filter)
+            var loaded = await AdjustmentsQuery(context.FilamentAdjustments.AsNoTracking(), workspaceId, filter)
                 .Take(budget + 1)
                 .ToListAsync(ct);
 
@@ -308,7 +308,7 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
             .SelectMany(p => p.FilamentUsage!, (p, pf) => new { p, pf })
             .Where(x => x.pf.FilamentId.HasValue
                 && x.pf.Filament != null
-                && x.pf.Filament.CreatedById == userId)
+                && x.pf.Filament.WorkspaceId == workspaceId)
             .SelectWith((x, row) => new
             {
                 PrintId = x.p.Id,
@@ -366,10 +366,10 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
         // from a stacked chart the user reads as a total.
         var series = BuildSeries(
             rows, adjustments, byType, filter, zone, granularity, now,
-            await SeriesFloor(userId, filter, rows, adjustments, ct));
-        var spools = await TopSpools(userId, rows, adjustments, costInputs, ct);
+            await SeriesFloor(userId, workspaceId, filter, rows, adjustments, ct));
+        var spools = await TopSpools(workspaceId, rows, adjustments, costInputs, ct);
         var runway = Runway(spools, rows, adjustments, filter, now);
-        var (wasteGrams, wasteCost, currency) = await Waste(userId, scoped, costInputs, coverage, ct);
+        var (wasteGrams, wasteCost, currency) = await Waste(userId, workspaceId, scoped, costInputs, coverage, ct);
 
         return new MaterialsResponse(
             filter.FromDate, filter.ToDate, filter.TimeZone, granularity.ToString(), currency,
@@ -481,7 +481,7 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
     /// would not do, since older accounts do not record one.</para>
     /// </summary>
     private async Task<DateTimeOffset> SeriesFloor(
-        long userId, AnalyticsFilter filter, IReadOnlyList<UsageRow> rows,
+        long userId, long workspaceId, AnalyticsFilter filter, IReadOnlyList<UsageRow> rows,
         IReadOnlyList<AdjustmentRow> adjustments, CancellationToken ct)
     {
         var plausible = new DateTimeOffset(EarliestPlausibleDate);
@@ -494,7 +494,7 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
         var firstPrint = rows.Where(r => r.StartDate.HasValue).Select(r => (DateTimeOffset?)r.StartDate!.Value).Min();
         var spoolIds = adjustments.Select(a => a.FilamentId).Distinct().ToList();
         var firstSpool = await context.Filaments.AsNoTracking()
-            .Where(f => f.CreatedById == userId && spoolIds.Contains(f.Id))
+            .Where(f => f.WorkspaceId == workspaceId && spoolIds.Contains(f.Id))
             .Select(f => (DateTime?)f.CreatedDate)
             .MinAsync(ct);
 
@@ -581,7 +581,7 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
     /// a window where more was added back than used consumed nothing.</para>
     /// </summary>
     private async Task<IReadOnlyList<SpoolRow>> TopSpools(
-        long userId, IReadOnlyList<UsageRow> rows, IReadOnlyList<AdjustmentRow> adjustments,
+        long workspaceId, IReadOnlyList<UsageRow> rows, IReadOnlyList<AdjustmentRow> adjustments,
         CostInputs inputs, CancellationToken ct)
     {
         var usedByFilament = rows
@@ -598,7 +598,7 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
         if (ids.Count == 0) return Array.Empty<SpoolRow>();
 
         var spools = await context.Filaments.AsNoTracking()
-            .Where(f => f.CreatedById == userId && ids.Contains(f.Id))
+            .Where(f => f.WorkspaceId == workspaceId && ids.Contains(f.Id))
             .Select(ExpressionSplice.With((Filament f, long? remainingMg) => new
             {
                 f.Id,
@@ -731,7 +731,7 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
     /// value, and folding it in would inflate "waste" with prints the user actually used.
     /// </summary>
     private async Task<(Metric Grams, MoneyMetric Cost, string Currency)> Waste(
-        long userId, IQueryable<Print> scoped, CostInputs inputs,
+        long userId, long workspaceId, IQueryable<Print> scoped, CostInputs inputs,
         CoverageBuilder coverage, CancellationToken ct)
     {
         var wasted = scoped.Where(p =>
@@ -746,7 +746,7 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
         // nothing on the tile to say why.
         var costCoverage = new CoverageBuilder("prints") { Total = wastedCount };
 
-        var projection = await AnalyticsCostProjection.Project(context, userId, wasted, ct, inputs);
+        var projection = await AnalyticsCostProjection.Project(context, userId, workspaceId, wasted, ct, inputs);
         decimal? cost = null;
         if (projection.RowCapExceeded)
         {

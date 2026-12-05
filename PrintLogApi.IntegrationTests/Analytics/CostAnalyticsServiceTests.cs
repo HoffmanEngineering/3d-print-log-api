@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
@@ -16,7 +17,7 @@ public class CostAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplication
         using var scope = _factory.Services.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<ICostAnalyticsService>();
         filter.Normalize();
-        return await service.GetCosts(Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+        return await service.GetCosts(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
     }
 
     [Fact]
@@ -54,7 +55,7 @@ public class CostAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplication
         var overviewFilter = new AnalyticsFilter { TimeZone = "UTC" };
         overviewFilter.Normalize();
         var overview = await scope.ServiceProvider.GetRequiredService<IAnalyticsService>()
-            .GetOverview(Mcp.McpTestData.MetricsUserId, overviewFilter, CancellationToken.None);
+            .GetOverview(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, overviewFilter, CancellationToken.None);
 
         // /overview's cost tile is filament + electricity. Maintenance is a Costs-tab
         // addition, so it is excluded from the comparison rather than hand-waved.
@@ -144,7 +145,7 @@ public class CostAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplication
         filter.Normalize();
 
         var overview = await scope.ServiceProvider.GetRequiredService<IAnalyticsService>()
-            .GetOverview(Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+            .GetOverview(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
 
         // Null is acceptable only when nothing in range has a knowable cost.
         if (overview.Tiles.TotalCost.Value.HasValue)
