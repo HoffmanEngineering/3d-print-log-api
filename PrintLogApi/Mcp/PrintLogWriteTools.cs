@@ -582,7 +582,7 @@ public class PrintLogWriteTools(
 
     [McpServerTool(Name = "create_project", Title = "Create Project", Idempotent = false, Destructive = false, ReadOnly = false, OpenWorld = false),
      Description(
-        "Create a new project to group prints under. Name is required (max 100 chars). viewStatus " +
+        "Create a new project in your active workspace to group prints under. Name is required (max 100 chars). viewStatus " +
         "controls visibility (Private, Unlisted, Public) and defaults to Private; the result echoes " +
         "every field it stored. 'idempotencyKey' is OPTIONAL but recommended: with one, retrying " +
         "with the SAME arguments returns the same project (wasReplayed = true) and reusing it with " +
@@ -605,7 +605,7 @@ public class PrintLogWriteTools(
         }
         ValidateProjectFields(name, reference, description, url, status, viewStatus);
         return await projectService.CreateProjectForMcp(
-            CurrentUserId, name, reference, description, url, status, viewStatus,
+            await CallerAsync(ct), name, reference, description, url, status, viewStatus,
             startDate, finishDate, idempotencyKey, ct);
     }
 
@@ -613,10 +613,10 @@ public class PrintLogWriteTools(
     // it held, and the previous value is not recoverable through any tool.
     [McpServerTool(Title = "Update Project", Idempotent = false, Destructive = true, ReadOnly = false, OpenWorld = false),
      Description(
-        "Edit one of your own projects. Only fields you pass are changed. viewStatus changes " +
+        "Edit a project: one you created, or any project in a workspace where you are an Admin or Owner. Only fields you pass are changed. viewStatus changes " +
         "visibility; the result echoes the resulting visibility. startDate/finishDate pin the " +
         "project's dates; clearStartDate/clearFinishDate go back to deriving them from the " +
-        "project's prints. Foreign projects are 'not found'.")]
+        "project's prints. Projects outside your workspaces are 'not found'; ones your role cannot edit are 'forbidden'.")]
     public async Task<ProjectWriteResult> UpdateProject(
         [Description("The project id.")] Guid id,
         [Description("Optional new name (max 100 chars).")] string? name = null,
@@ -634,7 +634,7 @@ public class PrintLogWriteTools(
         ValidateProjectFields(name, reference, description, url, status, viewStatus);
         ValidateProjectDateArguments(startDate, finishDate, clearStartDate, clearFinishDate);
         return await projectService.UpdateProjectForMcp(
-            CurrentUserId, id, name, reference, description, url, status, viewStatus,
+            await CallerAsync(ct), id, name, reference, description, url, status, viewStatus,
             startDate, finishDate, clearStartDate, clearFinishDate, ct);
     }
 

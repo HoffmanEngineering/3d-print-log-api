@@ -246,10 +246,10 @@ public class PrintLogReadTools(
     }
 
     [McpServerTool(Title = "List Projects", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description(
-        "List your own projects: id, name, reference, status, and visibility. Use this to resolve " +
+        "List the projects in your active workspace: id, name, reference, status, and visibility. Use this to resolve " +
         "a project name into the id that create_print and update_print take. Search matches name or " +
         "reference. Paginated (default 25, max 100), most-recently-updated first.")]
-    public Task<McpPage<ProjectListItem>> ListProjects(
+    public async Task<McpPage<ProjectListItem>> ListProjects(
         [Description("Optional case-insensitive search over name and reference.")] string? search = null,
         [Description("Optional status filter.")] Project.ProjectStatus? status = null,
         [Description("1-based page number.")] int page = 1,
@@ -258,7 +258,7 @@ public class PrintLogReadTools(
     {
         var validPage = McpPaging.RequirePage(page);
         var validPageSize = McpPaging.ClampPageSize(pageSize);
-        return projectService.ListProjectsForMcp(CurrentUserId, validPage, validPageSize, search, status, ct);
+        return await projectService.ListProjectsForMcp(await CallerAsync(ct), validPage, validPageSize, search, status, ct);
     }
 
     /// <summary>

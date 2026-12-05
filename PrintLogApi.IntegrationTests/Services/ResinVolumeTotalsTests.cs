@@ -117,7 +117,7 @@ public class ResinVolumeTotalsTests(CustomWebApplicationFactory factory)
         using var scope = factory.Services.CreateScope();
 
         var page = await scope.ServiceProvider.GetRequiredService<IProjectService>()
-            .GetProjectSummariesAsync(1, 50, seeded.UserId);
+            .GetProjectSummariesAsync(1, 50, TestCallers.For(scope.ServiceProvider, seeded.UserId).PersonalWorkspaceId);
 
         var resin = page.Items!.Single(p => p.Id == seeded.ResinProjectId);
         Assert.Equal(ResinPrinterMl, resin.TotalFilamentVolumeMl, 6);

@@ -40,6 +40,17 @@ public sealed class PrintService(
     /// must allow using spools (spec section 4). Prints themselves are converted in Task 11, so
     /// until then the caller is built here from the user id.
     /// </summary>
+    /// <summary>
+    /// Whether a print on <paramref name="printerId"/> may belong to <paramref name="projectId"/>:
+    /// the project must be in the printer's workspace and <paramref name="userId"/> a member
+    /// there (spec section 4). A printer with no workspace fits no project.
+    /// </summary>
+    private Task<bool> ProjectFitsPrinterAsync(long userId, Guid projectId, long printerId, CancellationToken ct = default) =>
+        context.Projects.AnyAsync(p => p.Id == projectId
+            && p.WorkspaceId != null
+            && context.Printers.Any(pr => pr.Id == printerId && pr.WorkspaceId == p.WorkspaceId)
+            && context.Memberships.Any(m => m.WorkspaceId == p.WorkspaceId && m.UserId == userId), ct);
+
     private async Task<bool> CanUseSpoolsOnPrinterAsync(long userId, long printerId, IEnumerable<Guid> filamentIds, CancellationToken ct = default)
     {
         var ids = filamentIds.Distinct().ToList();
@@ -119,10 +130,21 @@ public sealed class PrintService(
             throw new BulkRequestInvalidException("viewStatus is not a defined value.");
         }
 
-        if (dto.ProjectId.HasValue &&
-            !await context.Projects.AnyAsync(p => p.Id == dto.ProjectId.Value && p.CreatedById == userId, ct))
+        // A project outside every workspace the caller belongs to does not exist for them. One in
+        // a workspace they do belong to is checked per print below, against that print's printer.
+        long? targetProjectWorkspaceId = null;
+        if (dto.ProjectId.HasValue)
         {
-            throw new BulkRequestInvalidException("Project not found.");
+            targetProjectWorkspaceId = await context.Projects
+                .Where(p => p.Id == dto.ProjectId.Value
+                    && p.WorkspaceId != null
+                    && context.Memberships.Any(m => m.WorkspaceId == p.WorkspaceId && m.UserId == userId))
+                .Select(p => p.WorkspaceId)
+                .FirstOrDefaultAsync(ct);
+            if (targetProjectWorkspaceId == null)
+            {
+                throw new BulkRequestInvalidException("Project not found.");
+            }
         }
         if (dto.PrinterId.HasValue &&
             !await context.Printers.AnyAsync(p => p.Id == dto.PrinterId.Value && p.UserId == userId, ct))
@@ -138,6 +160,20 @@ public sealed class PrintService(
             .ToListAsync(ct);
 
         var byId = prints.ToDictionary(p => p.Id);
+
+        // A print's project must stay in its printer's workspace. When the request moves prints
+        // to another printer or into a project, each print's resulting pair is checked.
+        long? targetPrinterWorkspaceId = dto.PrinterId.HasValue
+            ? await context.Printers.Where(p => p.Id == dto.PrinterId.Value).Select(p => p.WorkspaceId).FirstOrDefaultAsync(ct)
+            : null;
+        var keptProjectIds = dto.PrinterId.HasValue && !dto.ProjectId.HasValue && !clear.Contains("projectId")
+            ? prints.Where(p => p.ProjectId != null).Select(p => p.ProjectId!.Value).Distinct().ToList()
+            : [];
+        var keptProjectWorkspaces = keptProjectIds.Count == 0
+            ? new Dictionary<Guid, long?>()
+            : await context.Projects.Where(p => keptProjectIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, p => p.WorkspaceId, ct);
+
         var result = new BulkPrintResultDto();
         var affectedUserIds = new HashSet<long> { userId };
 
@@ -154,6 +190,20 @@ public sealed class PrintService(
             {
                 result.Failed.Add(new BulkPrintFailureDto { Id = printId, Reason = "Forbidden" });
                 continue;
+            }
+
+            if (dto.ProjectId.HasValue || dto.PrinterId.HasValue)
+            {
+                var printerWorkspaceId = dto.PrinterId.HasValue ? targetPrinterWorkspaceId : print.Printer.WorkspaceId;
+                var projectWorkspaceId = dto.ProjectId.HasValue ? targetProjectWorkspaceId
+                    : clear.Contains("projectId") || print.ProjectId == null ? null
+                    : keptProjectWorkspaces.GetValueOrDefault(print.ProjectId.Value);
+                var hasProject = dto.ProjectId.HasValue || (!clear.Contains("projectId") && print.ProjectId != null);
+                if (hasProject && (projectWorkspaceId == null || projectWorkspaceId != printerWorkspaceId))
+                {
+                    result.Failed.Add(new BulkPrintFailureDto { Id = printId, Reason = "Forbidden" });
+                    continue;
+                }
             }
 
             if (dto.Status.HasValue) print.Status = dto.Status.Value;
@@ -952,12 +1002,13 @@ public sealed class PrintService(
         // Resolve project assignment
         if (print.ProjectId.HasValue)
         {
-            var project = await context.Projects.FirstOrDefaultAsync(p => p.Id == print.ProjectId.Value && p.CreatedById == userId);
-            if (project == null) throw new DoesNotExistException();
-            newPrint.ProjectId = project.Id;
+            if (!await ProjectFitsPrinterAsync(userId, print.ProjectId.Value, newPrint.Printer.Id))
+                throw new DoesNotExistException();
+            newPrint.ProjectId = print.ProjectId.Value;
         }
         else if (!string.IsNullOrWhiteSpace(print.NewProjectName))
         {
+            // Made in the printer's workspace, where the print it is made for lives.
             var newProject = new Project
             {
                 Id = Guid.NewGuid(),
@@ -965,7 +1016,8 @@ public sealed class PrintService(
                 Status = Project.ProjectStatus.InProgress,
                 ViewStatus = Project.ProjectViewStatus.Private,
                 CreatedById = userId,
-                UpdatedById = userId
+                UpdatedById = userId,
+                WorkspaceId = newPrint.Printer.WorkspaceId,
             };
             context.Projects.Add(newProject);
             newPrint.ProjectId = newProject.Id;
@@ -1044,8 +1096,7 @@ public sealed class PrintService(
             throw McpToolException.NotFound("Printer not found.");
         }
 
-        if (projectId.HasValue &&
-            !await context.Projects.AnyAsync(p => p.Id == projectId.Value && p.CreatedById == userId, ct))
+        if (projectId.HasValue && !await ProjectFitsPrinterAsync(userId, projectId.Value, printer.Id, ct))
         {
             throw McpToolException.NotFound("Project not found.");
         }
@@ -1421,10 +1472,17 @@ public sealed class PrintService(
         {
             throw McpToolException.NotFound("Printer not found.");
         }
-        if (projectId.HasValue &&
-            !await context.Projects.AnyAsync(p => p.Id == projectId.Value && p.CreatedById == userId, ct))
+        var resultingPrinterId = printerId ?? print.PrinterId;
+        if (projectId.HasValue && !await ProjectFitsPrinterAsync(userId, projectId.Value, resultingPrinterId, ct))
         {
             throw McpToolException.NotFound("Project not found.");
+        }
+        if (printerId.HasValue && !projectId.HasValue && !clearFields.Contains("projectId")
+            && print.ProjectId is { } keptProjectId
+            && !await ProjectFitsPrinterAsync(userId, keptProjectId, resultingPrinterId, ct))
+        {
+            throw McpToolException.InvalidArguments(
+                "The print's project is in another workspace than that printer. Clear projectId or pass a project in the printer's workspace.");
         }
         if (materialsProvided)
         {
@@ -1548,12 +1606,13 @@ public sealed class PrintService(
         // Resolve project assignment
         if (dto.ProjectId.HasValue)
         {
-            var project = await context.Projects.FirstOrDefaultAsync(p => p.Id == dto.ProjectId.Value && p.CreatedById == userId);
-            if (project == null) throw new DoesNotExistException();
-            updatedPrint.ProjectId = project.Id;
+            if (!await ProjectFitsPrinterAsync(userId, dto.ProjectId.Value, printer.Id))
+                throw new DoesNotExistException();
+            updatedPrint.ProjectId = dto.ProjectId.Value;
         }
         else if (!string.IsNullOrWhiteSpace(dto.NewProjectName))
         {
+            // Made in the printer's workspace, as AddPrint does.
             var newProject = new Project
             {
                 Id = Guid.NewGuid(),
@@ -1561,7 +1620,8 @@ public sealed class PrintService(
                 Status = Project.ProjectStatus.InProgress,
                 ViewStatus = Project.ProjectViewStatus.Private,
                 CreatedById = userId,
-                UpdatedById = userId
+                UpdatedById = userId,
+                WorkspaceId = printer.WorkspaceId,
             };
             context.Projects.Add(newProject);
             updatedPrint.ProjectId = newProject.Id;
@@ -1692,10 +1752,17 @@ public sealed class PrintService(
         {
             throw new UserCannotAccessPrinterException();
         }
-        if (dto.ProjectId.HasValue &&
-            !await context.Projects.AnyAsync(p => p.Id == dto.ProjectId.Value && p.CreatedById == userId))
+        var resultingPrinterId = dto.PrinterId ?? print.PrinterId;
+        if (dto.ProjectId.HasValue && !await ProjectFitsPrinterAsync(userId, dto.ProjectId.Value, resultingPrinterId))
         {
             throw new DoesNotExistException();
+        }
+        if (dto.PrinterId.HasValue && !dto.ProjectId.HasValue && !dto.Clears("projectId")
+            && print.ProjectId is { } keptProjectId
+            && !await ProjectFitsPrinterAsync(userId, keptProjectId, resultingPrinterId))
+        {
+            throw new BadRequestException(
+                "The print's project is in another workspace than that printer. Clear the project or pick one in the printer's workspace.");
         }
 
         // ---- Mutate. ----
