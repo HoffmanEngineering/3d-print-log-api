@@ -1467,75 +1467,83 @@ public class FilamentService(
     }
 
     /// <summary>
-    /// Takes the workspace's next spool number (#174, per workspace since workspaces) by bumping
-    /// <see cref="Workspace.LastSpoolNumber"/> and reading the new value back in the same
-    /// statement, then raises <see cref="User.LastSpoolNumber"/> of <paramref name="legacyUserId"/>
-    /// (the spool's creator) to at least that number.
+    /// Takes the workspace's next spool number (#174, per workspace since workspaces). The counter
+    /// is bumped and read back in one statement, so two simultaneous creates always get different
+    /// numbers with no retry loop and no explicit transaction (<c>CreateMaterialForMcp</c> already
+    /// holds one around this call, and a nested <c>BeginTransaction</c> would throw).
     ///
-    /// <para><b>Why the user's counter still moves.</b> The previous app version numbers from
-    /// <see cref="User.LastSpoolNumber"/>. If a release is rolled back, that counter must already be
-    /// past every number this version handed out, or the old code reissues one. The raise is
-    /// conditional (<c>WHERE LastSpoolNumber &lt; reserved</c>), so it only ever moves the counter
-    /// up and two concurrent creates cannot wind it back. It is a second statement rather than
-    /// part of the first: a crash between the two leaves the user's counter one reservation behind,
-    /// which matters only if that release is then rolled back. The user's counter is dropped in the
-    /// cleanup migration (spec section 12).</para>
+    /// <para><b>A personal workspace reserves on its owner's <see cref="User.LastSpoolNumber"/>
+    /// first.</b> The release before workspaces (during a deploy, or after a rollback) numbers
+    /// spools with one atomic increment of that counter, and its spools have no WorkspaceId yet,
+    /// so the unique <c>(WorkspaceId, SpoolNumber)</c> index cannot catch a duplicate. Bumping the
+    /// same row puts both releases behind the same row lock, so neither can take a number the
+    /// other already took. The bump starts from the larger of the two counters, then the
+    /// workspace's counter is raised to the number taken (conditionally, so concurrent creates
+    /// never wind it back). A crash between the two statements leaves the workspace's counter
+    /// behind, which the next reservation's larger-of-the-two corrects. Kind 0 is
+    /// <see cref="WorkspaceKind.Personal"/>.</para>
     ///
-    /// <para><b>One statement is what makes it safe under concurrency.</b> The increment and the
-    /// read cannot interleave with another caller's, on SQL Server (the row's update lock is held
-    /// for the statement, and for the enclosing transaction if there is one) and on SQLite (one
-    /// writer at a time) alike, so two simultaneous creates for one user always get different
-    /// numbers with no retry loop and no explicit transaction. That matters because
-    /// <c>CreateMaterialForMcp</c> already holds one around this call, and a nested
-    /// <c>BeginTransaction</c> would throw.</para>
+    /// <para><b>A shared workspace</b> bumps its own counter, then raises
+    /// <paramref name="legacyUserId"/>'s (the spool's creator's) counter to at least that number,
+    /// so a rolled-back release, which numbers per user, does not reissue it.</para>
     ///
     /// <para>The high-water mark, not <c>max + 1</c>: spools are hard-deleted, so <c>max + 1</c>
-    /// would hand the deleted spool's number to the next one. The unique
-    /// <c>(WorkspaceId, SpoolNumber)</c> index backs this up rather than being the mechanism.</para>
+    /// would hand the deleted spool's number to the next one. The unique index backs this up
+    /// rather than being the mechanism.</para>
     ///
     /// <para>Raw SQL because EF has no translation for an update that returns a value. The two
     /// dialects differ only in where the returned column goes: <c>OUTPUT</c> on SQL Server,
     /// <c>RETURNING</c> on SQLite (3.35+), which the integration suite runs on. The column is
-    /// aliased <c>Value</c>, which is what <c>SqlQuery&lt;int&gt;</c> reads.</para>
-    ///
-    /// <para>A personal workspace first catches up with its owner's <c>Users.LastSpoolNumber</c>,
-    /// in the same statement. The release before workspaces (during a deploy, or after a
-    /// rollback) numbers spools from the user's counter and leaves the workspace's behind;
-    /// reserving from the stale one would collide with those spools on the unique index. Kind 0
-    /// is <see cref="WorkspaceKind.Personal"/>. Goes with the user counter in the cleanup
-    /// migration.</para>
+    /// aliased <c>Value</c>, which is what <c>SqlQuery&lt;int&gt;</c> reads. The user counter and
+    /// this two-path reservation go in the cleanup migration (spec section 12).</para>
     /// </summary>
     private async Task<int> ReserveSpoolNumberAsync(long workspaceId, long legacyUserId, CancellationToken ct = default)
     {
-        var query = context.Database.IsSqlServer()
+        var sqlServer = context.Database.IsSqlServer();
+
+        var personal = await SingleValueAsync(sqlServer
             ? context.Database.SqlQuery<int>(
                 $"""
-                UPDATE [Workspaces] SET [LastSpoolNumber] = 1 + CASE
-                    WHEN [Kind] = 0 AND (SELECT [u].[LastSpoolNumber] FROM [Users] AS [u] WHERE [u].[Id] = [Workspaces].[CreatedById]) > [LastSpoolNumber]
-                    THEN (SELECT [u].[LastSpoolNumber] FROM [Users] AS [u] WHERE [u].[Id] = [Workspaces].[CreatedById])
+                UPDATE [Users] SET [LastSpoolNumber] = 1 + CASE
+                    WHEN (SELECT [w].[LastSpoolNumber] FROM [Workspaces] AS [w] WHERE [w].[Id] = {workspaceId}) > [LastSpoolNumber]
+                    THEN (SELECT [w].[LastSpoolNumber] FROM [Workspaces] AS [w] WHERE [w].[Id] = {workspaceId})
                     ELSE [LastSpoolNumber] END
+                OUTPUT INSERTED.[LastSpoolNumber] AS [Value]
+                WHERE [Id] = (SELECT [w].[CreatedById] FROM [Workspaces] AS [w] WHERE [w].[Id] = {workspaceId} AND [w].[Kind] = 0)
+                """)
+            : context.Database.SqlQuery<int>(
+                $"""
+                UPDATE "Users" SET "LastSpoolNumber" = 1 + CASE
+                    WHEN (SELECT "w"."LastSpoolNumber" FROM "Workspaces" AS "w" WHERE "w"."Id" = {workspaceId}) > "LastSpoolNumber"
+                    THEN (SELECT "w"."LastSpoolNumber" FROM "Workspaces" AS "w" WHERE "w"."Id" = {workspaceId})
+                    ELSE "LastSpoolNumber" END
+                WHERE "Id" = (SELECT "w"."CreatedById" FROM "Workspaces" AS "w" WHERE "w"."Id" = {workspaceId} AND "w"."Kind" = 0)
+                RETURNING "LastSpoolNumber" AS "Value"
+                """), ct);
+
+        if (personal is { } taken)
+        {
+            await context.Workspaces
+                .Where(w => w.Id == workspaceId && w.LastSpoolNumber < taken)
+                .ExecuteUpdateAsync(s => s.SetProperty(w => w.LastSpoolNumber, taken), ct);
+            return taken;
+        }
+
+        var shared = await SingleValueAsync(sqlServer
+            ? context.Database.SqlQuery<int>(
+                $"""
+                UPDATE [Workspaces] SET [LastSpoolNumber] = [LastSpoolNumber] + 1
                 OUTPUT INSERTED.[LastSpoolNumber] AS [Value]
                 WHERE [Id] = {workspaceId}
                 """)
             : context.Database.SqlQuery<int>(
                 $"""
-                UPDATE "Workspaces" SET "LastSpoolNumber" = 1 + CASE
-                    WHEN "Kind" = 0 AND (SELECT "u"."LastSpoolNumber" FROM "Users" AS "u" WHERE "u"."Id" = "Workspaces"."CreatedById") > "LastSpoolNumber"
-                    THEN (SELECT "u"."LastSpoolNumber" FROM "Users" AS "u" WHERE "u"."Id" = "Workspaces"."CreatedById")
-                    ELSE "LastSpoolNumber" END
+                UPDATE "Workspaces" SET "LastSpoolNumber" = "LastSpoolNumber" + 1
                 WHERE "Id" = {workspaceId}
                 RETURNING "LastSpoolNumber" AS "Value"
-                """);
+                """), ct);
 
-        // AsAsyncEnumerable rather than a LINQ operator: anything composed on top would make EF
-        // wrap the statement in a SELECT, which an UPDATE cannot sit inside.
-        int? reserved = null;
-        await foreach (var number in query.AsAsyncEnumerable().WithCancellation(ct))
-        {
-            reserved = number;
-        }
-
-        if (reserved is not { } value)
+        if (shared is not { } value)
         {
             throw new InvalidOperationException($"Workspace {workspaceId} does not exist, so no spool number can be reserved.");
         }
@@ -1543,6 +1551,22 @@ public class FilamentService(
         await context.Users
             .Where(u => u.Id == legacyUserId && u.LastSpoolNumber < value)
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.LastSpoolNumber, value), ct);
+
+        return value;
+    }
+
+    /// <summary>
+    /// Runs an UPDATE that returns one column and reads it. AsAsyncEnumerable rather than a LINQ
+    /// operator: anything composed on top would make EF wrap the statement in a SELECT, which an
+    /// UPDATE cannot sit inside.
+    /// </summary>
+    private static async Task<int?> SingleValueAsync(IQueryable<int> update, CancellationToken ct)
+    {
+        int? value = null;
+        await foreach (var number in update.AsAsyncEnumerable().WithCancellation(ct))
+        {
+            value = number;
+        }
 
         return value;
     }

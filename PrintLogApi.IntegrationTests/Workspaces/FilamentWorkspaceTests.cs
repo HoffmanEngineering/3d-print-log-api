@@ -1,9 +1,12 @@
-﻿using System.Net;
+﻿using System.Data.Common;
+using System.Net;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.DTOs.Print;
 using PrintLogApi.Models.DTOs.Printer;
+using PrintLogApi.Services;
 using Xunit;
 using static PrintLogApi.IntegrationTests.Workspaces.WorkspaceTestKit;
 
@@ -171,6 +174,72 @@ public class FilamentWorkspaceTests(CustomWebApplicationFactory factory) : IClas
         var created = await PostFilamentAsync(owner, shared);
 
         Assert.Equal(1, created.SpoolNumber);
+    }
+
+    [Fact]
+    public async Task NewSpool_InPersonalWorkspace_NeverSharesANumberWithThePreviousReleasesReservation()
+    {
+        // During a deploy the previous release reserves with one atomic increment of
+        // Users.LastSpoolNumber, and its spool has no WorkspaceId yet, so the unique
+        // (WorkspaceId, SpoolNumber) index cannot catch a duplicate. The interceptor runs that
+        // increment between the two statements of this release's reservation.
+        var owner = await _kit.NewUserAsync();
+        await SetWorkspaceCounterAsync(owner.PersonalWorkspaceId, 5);
+        await _kit.WithDbAsync(db => db.Users.Where(u => u.Id == owner.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.LastSpoolNumber, 5), Ct));
+
+        var previousRelease = new PreviousReleaseReservation(owner.Id);
+        using var scope = factory.Services.CreateScope();
+        var connection = scope.ServiceProvider.GetRequiredService<PrintLogContext>().Database.GetDbConnection();
+        await using var db = new PrintLogContext(new DbContextOptionsBuilder<PrintLogContext>()
+            .UseSqlite(connection)
+            .AddInterceptors(previousRelease)
+            .Options);
+        var service = ActivatorUtilities.CreateInstance<FilamentService>(scope.ServiceProvider, db);
+
+        var created = await service.AddFilament(NewFilament(), TestCallers.For(scope.ServiceProvider, owner.Id));
+
+        Assert.NotNull(previousRelease.Reserved);
+        Assert.NotEqual(previousRelease.Reserved, created.SpoolNumber);
+    }
+
+    /// <summary>
+    /// Runs the previous release's reservation (an atomic increment of the user's counter) just
+    /// before the second counter UPDATE this release issues for one spool.
+    /// </summary>
+    private sealed class PreviousReleaseReservation(long userId) : DbCommandInterceptor
+    {
+        private int _counterUpdates;
+
+        public int? Reserved { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Interleave(command);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Interleave(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Interleave(DbCommand command)
+        {
+            if (!command.CommandText.Contains("UPDATE", StringComparison.OrdinalIgnoreCase) ||
+                !command.CommandText.Contains("LastSpoolNumber", StringComparison.Ordinal) ||
+                ++_counterUpdates != 2)
+            {
+                return;
+            }
+
+            using var previous = command.Connection!.CreateCommand();
+            previous.Transaction = command.Transaction;
+            previous.CommandText = $"""UPDATE "Users" SET "LastSpoolNumber" = "LastSpoolNumber" + 1 WHERE "Id" = {userId} RETURNING "LastSpoolNumber" """;
+            Reserved = Convert.ToInt32(previous.ExecuteScalar());
+        }
     }
 
     [Fact]
