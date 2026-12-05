@@ -1247,8 +1247,11 @@ public class PrintLogContext : DbContext
         return base.SaveChanges();
     }
 
+    // Only the overloads taking acceptAllChangesOnSuccess assign workspaces: the parameterless
+    // ones call them, and the assignment needs a query.
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
+        global::PrintLogApi.Workspaces.WorkspaceAssignment.AssignMissing(this);
         UpdateTimestamps();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
@@ -1312,10 +1315,11 @@ public class PrintLogContext : DbContext
         return base.SaveChangesAsync(cancellationToken);
     }
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
+        await global::PrintLogApi.Workspaces.WorkspaceAssignment.AssignMissingAsync(this, cancellationToken);
         UpdateTimestamps();
 
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }

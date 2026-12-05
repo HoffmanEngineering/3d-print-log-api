@@ -20,7 +20,9 @@ public static class WorkspaceModelConfiguration
             w.HasIndex(x => x.Slug).IsUnique().HasFilter("[Slug] IS NOT NULL");
             // One sponsorship per user.
             w.HasIndex(x => x.SponsorUserId).IsUnique().HasFilter("[SponsorUserId] IS NOT NULL");
-            w.HasIndex(x => x.CreatedById);
+            // One personal workspace per user. Lookups by creator are only ever for the
+            // personal one, so this is the only CreatedById index.
+            w.HasIndex(x => x.CreatedById).IsUnique().HasFilter("[Kind] = 0");
         });
 
         modelBuilder.Entity<Membership>(m =>

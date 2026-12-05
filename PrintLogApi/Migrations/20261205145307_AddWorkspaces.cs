@@ -194,7 +194,9 @@ namespace PrintLogApi.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_Workspaces_CreatedById",
                 table: "Workspaces",
-                column: "CreatedById");
+                column: "CreatedById",
+                unique: true,
+                filter: "[Kind] = 0");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Workspaces_Slug",

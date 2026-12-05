@@ -3575,7 +3575,9 @@ namespace PrintLogApi.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CreatedById");
+                    b.HasIndex("CreatedById")
+                        .IsUnique()
+                        .HasFilter("[Kind] = 0");
 
                     b.HasIndex("Slug")
                         .IsUnique()

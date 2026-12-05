@@ -281,6 +281,8 @@ public class Startup
         services.AddOptions<Services.SlicerSettings.CuraSettingsRetentionOptions>()
             .Bind(Configuration.GetSection(Services.SlicerSettings.CuraSettingsRetentionOptions.SectionName));
         services.AddHostedService<Services.SlicerSettings.CuraSettingsRetentionJob>();
+        // Fills in personal workspaces for what the previous app version wrote during a deploy.
+        services.AddHostedService<global::PrintLogApi.Workspaces.WorkspaceCatchUpService>();
         // Deletes accounts once their deactivation grace period is over. Replaced the Azure
         // Function that called the anonymous DELETE /api/Users/pending-deactivation.
         services.AddPendingUserDeletion(Configuration, Environment);
