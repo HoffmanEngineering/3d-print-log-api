@@ -675,7 +675,9 @@ public class UserDeletionService : IUserDeletionService
                 .ExecuteDeleteAsync();
 
             // Memberships, and the personal workspace once nothing above points at it any more.
-            // Every Workspaces foreign key is NoAction, so these go explicitly. Shared workspaces
+            // These go explicitly: the keys from owned rows to Workspaces are NoAction, and the
+            // cascades from Users (membership, creator) exist only for the release before
+            // workspaces, which deletes the user row without knowing these tables. Shared workspaces
             // the user created or sponsors arrive in Phase 1 and are handled there.
             await _context.Memberships
                 .Where(m => m.InvitedById == userId)
