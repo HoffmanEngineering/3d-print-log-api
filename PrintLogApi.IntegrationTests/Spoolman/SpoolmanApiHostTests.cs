@@ -1,12 +1,12 @@
 ﻿using System.Net;
 using PrintLogApi.IntegrationTests.Email;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Services;
 using PrintLogApi.Services.Spoolman;
 using PrintLogApi.Workspaces;
 using Xunit;
-using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Spoolman;
 

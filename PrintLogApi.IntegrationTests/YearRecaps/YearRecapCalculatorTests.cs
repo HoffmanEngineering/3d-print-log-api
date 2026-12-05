@@ -2,13 +2,13 @@
 using PrintLogApi.Email;
 using PrintLogApi.IntegrationTests.Email;
 using PrintLogApi.IntegrationTests.Email.Campaigns;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services;
 using PrintLogApi.Services.Analytics;
 using PrintLogApi.YearRecaps;
 using Xunit;
-using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.YearRecaps;
 

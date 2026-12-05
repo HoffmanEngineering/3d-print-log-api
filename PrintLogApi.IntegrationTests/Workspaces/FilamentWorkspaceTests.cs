@@ -1,11 +1,9 @@
 ﻿using System.Net;
-using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.DTOs.Print;
 using PrintLogApi.Models.DTOs.Printer;
-using PrintLogApi.Workspaces;
 using Xunit;
 using static PrintLogApi.IntegrationTests.Workspaces.WorkspaceTestKit;
 

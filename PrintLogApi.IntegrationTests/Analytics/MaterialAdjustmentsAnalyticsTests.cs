@@ -1,10 +1,10 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PrintLogApi.IntegrationTests.Services;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
-using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Analytics;
 

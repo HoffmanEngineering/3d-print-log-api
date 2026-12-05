@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using PrintLogApi.Controllers;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.DTOs.Moonraker;
@@ -12,7 +13,6 @@ using PrintLogApi.Services;
 using PrintLogApi.Services.Spoolman;
 using Xunit;
 using static PrintLogApi.Models.Print;
-using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Spoolman;
 

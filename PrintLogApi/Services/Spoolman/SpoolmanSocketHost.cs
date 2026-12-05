@@ -5,7 +5,6 @@ using Microsoft.ApplicationInsights;
 using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Authentication.Spoolman;
 using PrintLogApi.Extensions;
-using PrintLogApi.Models;
 using PrintLogApi.Services.PlanLimits;
 
 namespace PrintLogApi.Services.Spoolman;

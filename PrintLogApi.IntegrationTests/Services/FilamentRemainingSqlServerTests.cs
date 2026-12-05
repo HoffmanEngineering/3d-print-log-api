@@ -1,11 +1,11 @@
 ﻿using PrintLogApi.IntegrationTests.Email;
 using PrintLogApi.IntegrationTests.Spoolman;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.SortEnums;
 using PrintLogApi.Services;
 using Xunit;
-using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Services;
 

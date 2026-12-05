@@ -1,5 +1,4 @@
-﻿using PrintLogApi.Models;
-using PrintLogApi.Workspaces;
+﻿using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Workspaces;
 

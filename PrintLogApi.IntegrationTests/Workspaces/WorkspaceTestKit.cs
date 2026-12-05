@@ -1,5 +1,4 @@
-﻿using System.Net.Http.Json;
-using PrintLogApi.Models;
+﻿using PrintLogApi.Models;
 using PrintLogApi.Workspaces;
 using Xunit;
 

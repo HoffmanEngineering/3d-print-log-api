@@ -3,13 +3,13 @@ using AutoMapper;
 using Microsoft.ApplicationInsights;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.DTOs.Print;
 using PrintLogApi.Services;
-using Xunit;
 using PrintLogApi.Workspaces;
-using PrintLogApi.IntegrationTests.Workspaces;
+using Xunit;
 
 namespace PrintLogApi.IntegrationTests.Services;
 

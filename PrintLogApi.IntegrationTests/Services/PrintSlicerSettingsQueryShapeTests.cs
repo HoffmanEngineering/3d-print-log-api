@@ -6,8 +6,8 @@ using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Print;
 using PrintLogApi.Services;
 using PrintLogApi.Services.SlicerSettings;
-using Xunit;
 using PrintLogApi.Workspaces;
+using Xunit;
 
 namespace PrintLogApi.IntegrationTests.Services;
 

@@ -1,9 +1,9 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PrintLogApi.IntegrationTests.Email;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Services.Sync;
 using Xunit;
-using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Sync;
 

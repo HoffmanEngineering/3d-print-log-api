@@ -1,7 +1,7 @@
-﻿using PrintLogApi.Mcp;
+﻿using PrintLogApi.IntegrationTests.Workspaces;
+using PrintLogApi.Mcp;
 using PrintLogApi.Services;
 using Xunit;
-using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Mcp;
 

@@ -1,4 +1,5 @@
 ﻿using AutoMapper;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Models.DTOs.Project;
@@ -6,7 +7,6 @@ using PrintLogApi.Models.SortEnums;
 using PrintLogApi.Services;
 using PrintLogApi.Services.Analytics;
 using Xunit;
-using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Services;
 

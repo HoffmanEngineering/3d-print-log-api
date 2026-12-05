@@ -1,7 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
-using PrintLogApi.Workspaces;
 using Xunit;
 using static PrintLogApi.IntegrationTests.Workspaces.WorkspaceTestKit;
 

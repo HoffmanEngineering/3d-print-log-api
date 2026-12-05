@@ -3,11 +3,11 @@ using System.Text.Json;
 using Microsoft.Extensions.Caching.Hybrid;
 using PrintLogApi.Achievements.Metrics;
 using PrintLogApi.Caching;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
 using PrintLogApi.Services.Sync;
 using Xunit;
-using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Sync;
 

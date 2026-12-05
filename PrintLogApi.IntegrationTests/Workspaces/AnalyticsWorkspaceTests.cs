@@ -1,7 +1,5 @@
-﻿using System.Net.Http.Json;
-using PrintLogApi.Models;
+﻿using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
-using PrintLogApi.Workspaces;
 using Xunit;
 using static PrintLogApi.IntegrationTests.Workspaces.WorkspaceTestKit;
 
