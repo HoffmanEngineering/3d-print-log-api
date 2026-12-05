@@ -48,6 +48,20 @@ public class UserDeletionWorkspaceTests(CustomWebApplicationFactory factory) : I
     }
 
     [Fact]
+    public async Task PreviousRelease_DeletingTheUserRow_TakesTheirPersonalWorkspaceAndMembershipWithIt()
+    {
+        // The release before workspaces (still serving during the deploy, or redeployed as a
+        // rollback) deletes a user's data and then the Users row, and has never heard of
+        // Workspaces or Memberships. Their foreign keys must not block that last delete.
+        var user = await _kit.NewUserAsync();
+
+        await _kit.WithDbAsync(db => db.Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync(Ct));
+
+        Assert.False(await _kit.WithDbAsync(db => db.Memberships.AnyAsync(m => m.UserId == user.Id, Ct)));
+        Assert.False(await _kit.WithDbAsync(db => db.Workspaces.AnyAsync(w => w.Id == user.PersonalWorkspaceId, Ct)));
+    }
+
+    [Fact]
     public async Task DeleteAllDataForUser_LeavesOtherUsersWorkspacesAlone()
     {
         var owner = await _kit.NewUserAsync();

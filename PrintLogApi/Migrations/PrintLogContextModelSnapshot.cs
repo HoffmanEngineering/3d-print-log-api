@@ -4037,7 +4037,7 @@ namespace PrintLogApi.Migrations
                     b.HasOne("PrintLogApi.Models.User", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.NoAction)
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.HasOne("PrintLogApi.Models.Workspace", "Workspace")
@@ -4656,7 +4656,7 @@ namespace PrintLogApi.Migrations
                     b.HasOne("PrintLogApi.Models.User", "CreatedBy")
                         .WithMany()
                         .HasForeignKey("CreatedById")
-                        .OnDelete(DeleteBehavior.NoAction)
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.HasOne("PrintLogApi.Models.User", "SponsorUser")
