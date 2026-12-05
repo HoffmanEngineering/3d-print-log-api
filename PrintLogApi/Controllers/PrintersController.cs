@@ -66,9 +66,9 @@ public class PrintersController(
 
         // Refuses a workspace the caller is not a member of (404). The list itself moves to the
         // active workspace in the printer conversion.
-        _ = await workspaceContext.GetCallerAsync(HttpContext.RequestAborted);
+        var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
 
-        var version = cacheVersionService.GetUserCacheVersion(userId.Value);
+        var version = cacheVersionService.WorkspaceAndUserVersion(caller.ActiveWorkspaceId, userId.Value);
         var cacheKey = GeneratePrinterCacheKey(userId.Value, version, pagingRequest, searchText, includeInactive);
 
         // Stampede protection: concurrent misses on one key run the query once between them.

@@ -28,7 +28,14 @@ public class SyncSnapshotCachingTests(SyncTestFactory factory) : IClassFixture<S
 
     private HybridCache Cache => factory.Services.GetRequiredService<HybridCache>();
 
-    private string Guid(User user) => factory.Services.GetRequiredService<ICacheVersionService>().GetUserCacheVersion(user.Id);
+    /// <summary>The version the snapshot's entries are keyed under: the personal workspace's and the user's.</summary>
+    private string Guid(User user)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+        var workspaceId = db.Workspaces.Where(w => w.Kind == WorkspaceKind.Personal && w.CreatedById == user.Id).Select(w => w.Id).Single();
+        return factory.Services.GetRequiredService<ICacheVersionService>().WorkspaceAndUserVersion(workspaceId, user.Id);
+    }
 
     private async Task<Printer> AddPrinterAsync(User user, string name)
     {

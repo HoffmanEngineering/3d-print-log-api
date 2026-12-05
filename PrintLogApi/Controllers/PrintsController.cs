@@ -24,6 +24,7 @@ using PrintLogApi.Services.Bridges;
 using PrintLogApi.Services.PublicPrints;
 using PrintLogApi.Services.SlicerSettings;
 using static PrintLogApi.Models.Print;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Controllers;
 
@@ -49,7 +50,8 @@ public class PrintsController(
     IProcessedImageWriter imageWriter,
     SocialImageLookup socialImages,
     IBridgePrintGuard bridgePrintGuard,
-    PublicPrintIndexCache publicPrints) : ControllerBase
+    PublicPrintIndexCache publicPrints,
+    IWorkspaceContext workspaceContext) : ControllerBase
 {
     private const string printImageContainerName = BlobContainers.PrintImages;
     private const string PRINT_SUMMARY_CACHE_PREFIX = "print_summary_";
@@ -151,7 +153,11 @@ public class PrintsController(
                                                          fromDate, toDate);
         }
 
-        var version = cacheVersionService.GetUserCacheVersion(targetUserId);
+        // The owner's own list is workspace data; a visitor's view of someone's public prints
+        // stays on that user's version.
+        var version = viewerIsOwner && currentUserId is { } ownerId
+            ? cacheVersionService.WorkspaceAndUserVersion((await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!.ActiveWorkspaceId, ownerId)
+            : cacheVersionService.GetUserCacheVersion(targetUserId);
         var cacheKey = GenerateCacheKey(targetUserId, currentUserId, version, pagingRequest, searchText,
                                         filterByPrinterIds, filterByFilamentIds, sortRequest, statuses, projectIds,
                                         fromDate, toDate);
@@ -242,8 +248,9 @@ public class PrintsController(
         // version, so any write that changes the feed starts a new entry, exactly as for the
         // summaries. The factory runs on CachedComputation's scope with HybridCache's token: see
         // CachedComputation.
+        var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
         var order = await cache.GetOrCreateAsync(
-            GroupedFeedCacheKey(query, cacheVersionService.GetUserCacheVersion(userId.Value)),
+            GroupedFeedCacheKey(query, cacheVersionService.WorkspaceAndUserVersion(caller.ActiveWorkspaceId, userId.Value)),
             (computation, query),
             static (state, token) => state.computation.RunAsync(
                 (services, innerToken) => PrintService.LoadGroupedFeedOrderAsync(
