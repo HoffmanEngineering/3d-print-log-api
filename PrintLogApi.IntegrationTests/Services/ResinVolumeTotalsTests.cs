@@ -91,7 +91,7 @@ public class ResinVolumeTotalsTests(CustomWebApplicationFactory factory)
         using var scope = factory.Services.CreateScope();
 
         var overview = await scope.ServiceProvider.GetRequiredService<IAnalyticsService>()
-            .GetOverview(seeded.UserId, Filter(), Ct);
+            .GetOverview(seeded.UserId, TestCallers.For(scope.ServiceProvider, seeded.UserId).PersonalWorkspaceId, Filter(), Ct);
 
         Assert.Equal(TotalMl, overview.Tiles.FilamentMl.Value!.Value, 6);
         Assert.Equal(TotalMg / 1000.0, overview.Tiles.FilamentGrams.Value!.Value, 6);
@@ -104,7 +104,7 @@ public class ResinVolumeTotalsTests(CustomWebApplicationFactory factory)
         using var scope = factory.Services.CreateScope();
 
         var activity = await scope.ServiceProvider.GetRequiredService<IActivityAnalyticsService>()
-            .GetActivity(seeded.UserId, Filter(), Ct);
+            .GetActivity(seeded.UserId, TestCallers.For(scope.ServiceProvider, seeded.UserId).PersonalWorkspaceId, Filter(), Ct);
 
         Assert.Equal(TotalMl, activity.Series.Sum(b => b.MaterialMl), 6);
         Assert.Equal(TotalMg, activity.Series.Sum(b => b.MaterialMg));
@@ -256,7 +256,7 @@ public class ResinVolumeTotalsTests(CustomWebApplicationFactory factory)
     {
         using var scope = factory.Services.CreateScope();
         var response = await scope.ServiceProvider.GetRequiredService<IPrinterAnalyticsService>()
-            .GetPrinters(userId, Filter(), Ct);
+            .GetPrinters(userId, TestCallers.For(scope.ServiceProvider, userId).PersonalWorkspaceId, Filter(), Ct);
         return response.Printers;
     }
 

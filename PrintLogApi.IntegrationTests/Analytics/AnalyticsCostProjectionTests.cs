@@ -2,6 +2,7 @@
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Analytics;
 
@@ -17,11 +18,11 @@ public class AnalyticsCostProjectionTests : IClassFixture<Mcp.McpDataWebApplicat
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
 
-        var scoped = AnalyticsQueryScope.Scope(
-            db.Prints.AsNoTracking(), Mcp.McpTestData.MetricsUserId, new AnalyticsFilter(), null, null);
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            db.Prints.AsNoTracking(), TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, new AnalyticsFilter(), null, null);
 
         var projection = await AnalyticsCostProjection.Project(
-            db, Mcp.McpTestData.MetricsUserId, scoped, CancellationToken.None);
+            db, Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, scoped, CancellationToken.None);
 
         Assert.False(projection.RowCapExceeded);
         Assert.Equal(await scoped.CountAsync(cancellationToken: TestContext.Current.CancellationToken), projection.Prints.Count);
@@ -37,11 +38,11 @@ public class AnalyticsCostProjectionTests : IClassFixture<Mcp.McpDataWebApplicat
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
 
-        var scoped = AnalyticsQueryScope.Scope(
-            db.Prints.AsNoTracking(), Mcp.McpTestData.MetricsUserId, new AnalyticsFilter(), null, null);
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            db.Prints.AsNoTracking(), TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, new AnalyticsFilter(), null, null);
 
         var projection = await AnalyticsCostProjection.Project(
-            db, Mcp.McpTestData.MetricsUserId, scoped, CancellationToken.None);
+            db, Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, scoped, CancellationToken.None);
 
         foreach (var print in projection.Prints)
         {
@@ -75,11 +76,11 @@ public class AnalyticsCostProjectionTests : IClassFixture<Mcp.McpDataWebApplicat
 
         async Task<decimal?> CostOfThePrint()
         {
-            var scoped = AnalyticsQueryScope.Scope(
-                db.Prints.AsNoTracking(), Mcp.McpTestData.MetricsUserId,
+            var scoped = AnalyticsQueryScope.ForWorkspace(
+                db.Prints.AsNoTracking(), TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId,
                 new AnalyticsFilter(), null, null);
             var projection = await AnalyticsCostProjection.Project(
-                db, Mcp.McpTestData.MetricsUserId, scoped, CancellationToken.None);
+                db, Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, scoped, CancellationToken.None);
             return projection.Prints.Single(p => p.PrintId == print.Id).FilamentCost;
         }
 
@@ -110,13 +111,15 @@ public class AnalyticsCostProjectionTests : IClassFixture<Mcp.McpDataWebApplicat
     }
 
     [Fact]
-    public async Task Project_ReadsNoPrinterWattageBelongingToAnotherUser()
+    public async Task Project_ReadsNoPrinterWattageOutsideTheWorkspace()
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
 
-        // The ownership guard on Printer.WattageW has its own path and its own way of
-        // failing: a foreign printer's wattage would silently price this user's electricity.
+        // The workspace guard on Printer.WattageW has its own path and its own way of
+        // failing: a foreign printer's wattage would silently price this workspace's
+        // electricity. ForWorkspace already drops a print on a printer outside the workspace,
+        // so the projection is handed the print by id to exercise the guard on its own.
         var print = await db.Prints
             .FirstAsync(p => p.CreatedById == Mcp.McpTestData.MetricsUserId, cancellationToken: TestContext.Current.CancellationToken);
         var originalPrinterId = print.PrinterId;
@@ -127,11 +130,9 @@ public class AnalyticsCostProjectionTests : IClassFixture<Mcp.McpDataWebApplicat
 
         async Task<decimal?> ElectricityOfThePrint()
         {
-            var scoped = AnalyticsQueryScope.Scope(
-                db.Prints.AsNoTracking(), Mcp.McpTestData.MetricsUserId,
-                new AnalyticsFilter(), null, null);
+            var scoped = db.Prints.AsNoTracking().Where(p => p.Id == print.Id);
             var projection = await AnalyticsCostProjection.Project(
-                db, Mcp.McpTestData.MetricsUserId, scoped, CancellationToken.None);
+                db, Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, scoped, CancellationToken.None);
             return projection.Prints.Single(p => p.PrintId == print.Id).ElectricityCost;
         }
 
@@ -169,12 +170,12 @@ public class AnalyticsCostProjectionTests : IClassFixture<Mcp.McpDataWebApplicat
         filter.Normalize();
 
         var overview = await analytics.GetOverview(
-            Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+            Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
 
-        var scoped = AnalyticsQueryScope.Scope(
-            db.Prints.AsNoTracking(), Mcp.McpTestData.MetricsUserId, filter, null, null);
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            db.Prints.AsNoTracking(), TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, null, null);
         var projection = await AnalyticsCostProjection.Project(
-            db, Mcp.McpTestData.MetricsUserId, scoped, CancellationToken.None);
+            db, Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, scoped, CancellationToken.None);
 
         var summed = projection.Prints.Any(p => p.Total.HasValue)
             ? projection.Prints.Sum(p => p.Total ?? 0m)

@@ -19,7 +19,7 @@ public sealed class ActivityAnalyticsService(PrintLogContext context, TimeProvid
 
     private sealed record ActivityRow(DateTimeOffset StartDate, int DurationSeconds, int Count, long MaterialMg, double MaterialMl);
 
-    public async Task<ActivityResponse> GetActivity(long userId, AnalyticsFilter filter, CancellationToken ct)
+    public async Task<ActivityResponse> GetActivity(long userId, long workspaceId, AnalyticsFilter filter, CancellationToken ct)
     {
         // Read the clock ONCE. Three things below close on "now" — the window's open end, and
         // the local today the streaks are measured against — and reading it separately for
@@ -32,8 +32,8 @@ public sealed class ActivityAnalyticsService(PrintLogContext context, TimeProvid
         var localToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
         var granularity = filter.ResolveGranularity();
 
-        var scoped = AnalyticsQueryScope.Scope(
-            context.Prints.AsNoTracking(), userId, filter, filter.FromDate, filter.ToDate);
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            context.Prints.AsNoTracking(), workspaceId, filter, filter.FromDate, filter.ToDate);
 
         var coverage = new CoverageBuilder("prints");
         var dated = scoped.Where(p => p.StartDate != null);
@@ -90,7 +90,7 @@ public sealed class ActivityAnalyticsService(PrintLogContext context, TimeProvid
         coverage.Counted = rows.Sum(r => r.Count);
 
         var buckets = TimeBucketer.BuildBuckets(windowFrom, windowTo, zone, granularity, DayOfWeek.Sunday);
-        var (costByBucket, currency) = await CostByBucket(userId, scoped, buckets, coverage, ct);
+        var (costByBucket, currency) = await CostByBucket(userId, workspaceId, scoped, buckets, coverage, ct);
 
         var counts = new int[buckets.Count];
         var durations = new long[buckets.Count];
@@ -178,10 +178,10 @@ public sealed class ActivityAnalyticsService(PrintLogContext context, TimeProvid
     /// disagree with the figures it labels.
     /// </summary>
     private async Task<(decimal?[]? Totals, string Currency)> CostByBucket(
-        long userId, IQueryable<Print> scoped, IReadOnlyList<TimeBucket> buckets,
+        long userId, long workspaceId, IQueryable<Print> scoped, IReadOnlyList<TimeBucket> buckets,
         CoverageBuilder coverage, CancellationToken ct)
     {
-        var projection = await AnalyticsCostProjection.Project(context, userId, scoped, ct);
+        var projection = await AnalyticsCostProjection.Project(context, userId, workspaceId, scoped, ct);
         if (projection.RowCapExceeded)
         {
             coverage.Exclude(ExclusionReason.RowCapExceeded, projection.PrintCount);

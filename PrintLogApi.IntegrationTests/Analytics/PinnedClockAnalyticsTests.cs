@@ -1,6 +1,7 @@
 ﻿using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Analytics;
 
@@ -41,7 +42,7 @@ public class PinnedClockAnalyticsTests : IClassFixture<PinnedClockDataFactory>
         var service = scope.ServiceProvider.GetRequiredService<IActivityAnalyticsService>();
         var filter = AllTime();
         filter.Normalize(now);
-        return await service.GetActivity(_factory.UserId, filter, CancellationToken.None);
+        return await service.GetActivity(_factory.UserId, TestCallers.For(scope.ServiceProvider, _factory.UserId).PersonalWorkspaceId, filter, CancellationToken.None);
     }
 
     private async Task<MaterialsResponse> Materials(DateTimeOffset now)
@@ -51,7 +52,7 @@ public class PinnedClockAnalyticsTests : IClassFixture<PinnedClockDataFactory>
         var service = scope.ServiceProvider.GetRequiredService<IMaterialAnalyticsService>();
         var filter = AllTime();
         filter.Normalize(now);
-        return await service.GetMaterials(_factory.UserId, filter, CancellationToken.None);
+        return await service.GetMaterials(_factory.UserId, TestCallers.For(scope.ServiceProvider, _factory.UserId).PersonalWorkspaceId, filter, CancellationToken.None);
     }
 
     [Fact]

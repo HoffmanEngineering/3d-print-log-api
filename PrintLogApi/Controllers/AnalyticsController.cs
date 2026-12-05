@@ -62,7 +62,7 @@ public class AnalyticsController(
     /// </summary>
     private async Task<ActionResult<T>> Cached<T>(
         string name, AnalyticsFilter filter,
-        Func<IServiceProvider, long, AnalyticsFilter, CancellationToken, Task<T>> load) where T : class
+        Func<IServiceProvider, long, long, AnalyticsFilter, CancellationToken, Task<T>> load) where T : class
     {
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
@@ -78,14 +78,17 @@ public class AnalyticsController(
         if (errors.Count > 0) return BadRequest(new { errors });
 
         var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
-        var version = cacheVersionService.WorkspaceAndUserVersion(caller.ActiveWorkspaceId, userId.Value);
-        var cacheKey = $"{name}:v{version}:{filter.CacheKey(userId.Value)}";
+        var workspaceId = caller.ActiveWorkspaceId;
+        // The workspace's id, not only its version: two workspaces can share a version number.
+        // The user stays in the key because cost settings are still the caller's own (Phase 0).
+        var version = cacheVersionService.WorkspaceAndUserVersion(workspaceId, userId.Value);
+        var cacheKey = $"{name}:w{workspaceId}:v{version}:{filter.CacheKey(userId.Value)}";
 
         return await cache.GetOrCreateAsync(
             cacheKey,
-            (userId: userId.Value, filter, load, computation),
+            (userId: userId.Value, workspaceId, filter, load, computation),
             static (state, ct) => state.computation.RunAsync(
-                (services, token) => state.load(services, state.userId, state.filter, token), ct),
+                (services, token) => state.load(services, state.userId, state.workspaceId, state.filter, token), ct),
             CacheTtl,
             cancellationToken: HttpContext.RequestAborted);
     }
@@ -94,12 +97,13 @@ public class AnalyticsController(
     /// Get headline totals (print count, success rate, filament, print time and cost) and prints by status over time.
     /// </summary>
     /// <remarks>
-    /// Covers the authenticated user's own prints only. Every analytics endpoint takes the same
+    /// Covers the prints in the active workspace (the X-Workspace header, else your personal
+    /// workspace), every member's. Every analytics endpoint takes the same
     /// filter: a half-open <c>fromDate</c>/<c>toDate</c> range (omit both for all time), an IANA
     /// <c>timeZone</c> for bucketing (default UTC), optional <c>printerIds</c>,
     /// <c>filamentIds</c>, <c>projectIds</c> and <c>statuses</c>, a <c>granularity</c>
     /// (Auto, Day, Week or Month) and <c>comparePrevious</c> to add the preceding window of the
-    /// same length. Ids the caller does not own match nothing.
+    /// same length. Ids outside the workspace match nothing.
     /// </remarks>
     /// <response code="200">The overview figures for the filtered window.</response>
     /// <response code="400">The filter is invalid, for example a one-sided or reversed date range.</response>
@@ -109,19 +113,20 @@ public class AnalyticsController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public Task<ActionResult<OverviewResponse>> GetOverview(
         [FromQuery] AnalyticsFilter filter) =>
-        Cached("overview", filter, (sp, userId, f, token) =>
-            sp.GetRequiredService<IAnalyticsService>().GetOverview(userId, f, token));
+        Cached("overview", filter, (sp, userId, workspaceId, f, token) =>
+            sp.GetRequiredService<IAnalyticsService>().GetOverview(userId, workspaceId, f, token));
 
     /// <summary>
     /// Get print activity over time: print count, print time, material and cost per period, a calendar of print days, streaks, and when prints start.
     /// </summary>
     /// <remarks>
-    /// Covers the authenticated user's own prints only. Every analytics endpoint takes the same
+    /// Covers the prints in the active workspace (the X-Workspace header, else your personal
+    /// workspace), every member's. Every analytics endpoint takes the same
     /// filter: a half-open <c>fromDate</c>/<c>toDate</c> range (omit both for all time), an IANA
     /// <c>timeZone</c> for bucketing (default UTC), optional <c>printerIds</c>,
     /// <c>filamentIds</c>, <c>projectIds</c> and <c>statuses</c>, a <c>granularity</c>
     /// (Auto, Day, Week or Month) and <c>comparePrevious</c> to add the preceding window of the
-    /// same length. Ids the caller does not own match nothing.
+    /// same length. Ids outside the workspace match nothing.
     /// </remarks>
     /// <response code="200">The activity series and calendar for the filtered window.</response>
     /// <response code="400">The filter is invalid, for example a one-sided or reversed date range.</response>
@@ -131,19 +136,20 @@ public class AnalyticsController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public Task<ActionResult<ActivityResponse>> GetActivity(
         [FromQuery] AnalyticsFilter filter) =>
-        Cached("activity", filter, (sp, userId, f, token) =>
-            sp.GetRequiredService<IActivityAnalyticsService>().GetActivity(userId, f, token));
+        Cached("activity", filter, (sp, userId, workspaceId, f, token) =>
+            sp.GetRequiredService<IActivityAnalyticsService>().GetActivity(userId, workspaceId, f, token));
 
     /// <summary>
     /// Get per-printer usage, success rate and maintenance for the filtered window, including idle printers.
     /// </summary>
     /// <remarks>
-    /// Covers the authenticated user's own prints only. Every analytics endpoint takes the same
+    /// Covers the prints in the active workspace (the X-Workspace header, else your personal
+    /// workspace), every member's. Every analytics endpoint takes the same
     /// filter: a half-open <c>fromDate</c>/<c>toDate</c> range (omit both for all time), an IANA
     /// <c>timeZone</c> for bucketing (default UTC), optional <c>printerIds</c>,
     /// <c>filamentIds</c>, <c>projectIds</c> and <c>statuses</c>, a <c>granularity</c>
     /// (Auto, Day, Week or Month) and <c>comparePrevious</c> to add the preceding window of the
-    /// same length. Ids the caller does not own match nothing.
+    /// same length. Ids outside the workspace match nothing.
     /// </remarks>
     /// <response code="200">One row per printer, with a usage series and maintenance events.</response>
     /// <response code="400">The filter is invalid, for example a one-sided or reversed date range.</response>
@@ -153,19 +159,20 @@ public class AnalyticsController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public Task<ActionResult<PrintersResponse>> GetPrinters(
         [FromQuery] AnalyticsFilter filter) =>
-        Cached("printers", filter, (sp, userId, f, token) =>
-            sp.GetRequiredService<IPrinterAnalyticsService>().GetPrinters(userId, f, token));
+        Cached("printers", filter, (sp, userId, workspaceId, f, token) =>
+            sp.GetRequiredService<IPrinterAnalyticsService>().GetPrinters(userId, workspaceId, f, token));
 
     /// <summary>
     /// Get material consumption by material type, brand and color, the most-used spools, how long each spool will last, and waste.
     /// </summary>
     /// <remarks>
-    /// Covers the authenticated user's own prints only. Every analytics endpoint takes the same
+    /// Covers the prints in the active workspace (the X-Workspace header, else your personal
+    /// workspace), every member's. Every analytics endpoint takes the same
     /// filter: a half-open <c>fromDate</c>/<c>toDate</c> range (omit both for all time), an IANA
     /// <c>timeZone</c> for bucketing (default UTC), optional <c>printerIds</c>,
     /// <c>filamentIds</c>, <c>projectIds</c> and <c>statuses</c>, a <c>granularity</c>
     /// (Auto, Day, Week or Month) and <c>comparePrevious</c> to add the preceding window of the
-    /// same length. Ids the caller does not own match nothing.
+    /// same length. Ids outside the workspace match nothing.
     /// </remarks>
     /// <response code="200">Material usage for the filtered window.</response>
     /// <response code="400">The filter is invalid, for example a one-sided or reversed date range.</response>
@@ -175,19 +182,20 @@ public class AnalyticsController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public Task<ActionResult<MaterialsResponse>> GetMaterials(
         [FromQuery] AnalyticsFilter filter) =>
-        Cached("materials", filter, (sp, userId, f, token) =>
-            sp.GetRequiredService<IMaterialAnalyticsService>().GetMaterials(userId, f, token));
+        Cached("materials", filter, (sp, userId, workspaceId, f, token) =>
+            sp.GetRequiredService<IMaterialAnalyticsService>().GetMaterials(userId, workspaceId, f, token));
 
     /// <summary>
     /// Get print spending split into filament, electricity and maintenance, grouped by material type and brand, with the cost of failed prints.
     /// </summary>
     /// <remarks>
-    /// Covers the authenticated user's own prints only. Every analytics endpoint takes the same
+    /// Covers the prints in the active workspace (the X-Workspace header, else your personal
+    /// workspace), every member's. Every analytics endpoint takes the same
     /// filter: a half-open <c>fromDate</c>/<c>toDate</c> range (omit both for all time), an IANA
     /// <c>timeZone</c> for bucketing (default UTC), optional <c>printerIds</c>,
     /// <c>filamentIds</c>, <c>projectIds</c> and <c>statuses</c>, a <c>granularity</c>
     /// (Auto, Day, Week or Month) and <c>comparePrevious</c> to add the preceding window of the
-    /// same length. Ids the caller does not own match nothing.
+    /// same length. Ids outside the workspace match nothing.
     /// </remarks>
     /// <response code="200">Cost totals, groups and series for the filtered window.</response>
     /// <response code="400">The filter is invalid, for example a one-sided or reversed date range.</response>
@@ -197,19 +205,20 @@ public class AnalyticsController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public Task<ActionResult<CostsResponse>> GetCosts(
         [FromQuery] AnalyticsFilter filter) =>
-        Cached("costs", filter, (sp, userId, f, token) =>
-            sp.GetRequiredService<ICostAnalyticsService>().GetCosts(userId, f, token));
+        Cached("costs", filter, (sp, userId, workspaceId, f, token) =>
+            sp.GetRequiredService<ICostAnalyticsService>().GetCosts(userId, workspaceId, f, token));
 
     /// <summary>
     /// Compare slicer time and material estimates with what prints actually used, by printer, by material and over time.
     /// </summary>
     /// <remarks>
-    /// Covers the authenticated user's own prints only. Every analytics endpoint takes the same
+    /// Covers the prints in the active workspace (the X-Workspace header, else your personal
+    /// workspace), every member's. Every analytics endpoint takes the same
     /// filter: a half-open <c>fromDate</c>/<c>toDate</c> range (omit both for all time), an IANA
     /// <c>timeZone</c> for bucketing (default UTC), optional <c>printerIds</c>,
     /// <c>filamentIds</c>, <c>projectIds</c> and <c>statuses</c>, a <c>granularity</c>
     /// (Auto, Day, Week or Month) and <c>comparePrevious</c> to add the preceding window of the
-    /// same length. Ids the caller does not own match nothing.
+    /// same length. Ids outside the workspace match nothing.
     /// </remarks>
     /// <response code="200">Estimate accuracy overall, by printer and over time.</response>
     /// <response code="400">The filter is invalid, for example a one-sided or reversed date range.</response>
@@ -219,6 +228,6 @@ public class AnalyticsController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public Task<ActionResult<AccuracyResponse>> GetAccuracy(
         [FromQuery] AnalyticsFilter filter) =>
-        Cached("accuracy", filter, (sp, userId, f, token) =>
-            sp.GetRequiredService<IAccuracyAnalyticsService>().GetAccuracy(userId, f, token));
+        Cached("accuracy", filter, (sp, userId, workspaceId, f, token) =>
+            sp.GetRequiredService<IAccuracyAnalyticsService>().GetAccuracy(userId, workspaceId, f, token));
 }

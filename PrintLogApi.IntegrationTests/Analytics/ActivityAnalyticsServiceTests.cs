@@ -2,6 +2,7 @@
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Analytics;
 
@@ -16,7 +17,7 @@ public class ActivityAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplica
         using var scope = _factory.Services.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<IActivityAnalyticsService>();
         filter.Normalize();
-        return await service.GetActivity(Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+        return await service.GetActivity(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
     }
 
     [Fact]

@@ -2,6 +2,7 @@
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Analytics;
 
@@ -16,7 +17,7 @@ public class PrinterAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplicat
         using var scope = _factory.Services.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<IPrinterAnalyticsService>();
         filter.Normalize();
-        return await service.GetPrinters(Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+        return await service.GetPrinters(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
     }
 
     [Fact]
@@ -60,7 +61,7 @@ public class PrinterAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplicat
 
         using var scope = _factory.Services.CreateScope();
         var overview = await scope.ServiceProvider.GetRequiredService<IAnalyticsService>()
-            .GetOverview(Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+            .GetOverview(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
 
         Assert.Equal(overview.Tiles.PrintCount.Value, response.Printers.Sum(p => p.PrintCount));
     }

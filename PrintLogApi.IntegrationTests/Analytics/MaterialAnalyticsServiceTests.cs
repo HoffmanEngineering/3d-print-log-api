@@ -5,6 +5,7 @@ using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Services.Analytics;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Analytics;
 
@@ -19,7 +20,7 @@ public class MaterialAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplica
         using var scope = _factory.Services.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<IMaterialAnalyticsService>();
         filter.Normalize();
-        return await service.GetMaterials(Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+        return await service.GetMaterials(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
     }
 
     [Fact]
@@ -30,7 +31,7 @@ public class MaterialAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplica
 
         using var scope = _factory.Services.CreateScope();
         var overview = await scope.ServiceProvider.GetRequiredService<IAnalyticsService>()
-            .GetOverview(Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+            .GetOverview(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
 
         var grouped = response.ByType.Sum(g => g.MaterialMg);
         var overviewMg = (long)Math.Round((overview.Tiles.FilamentGrams.Value ?? 0) * 1000);
@@ -266,7 +267,7 @@ public class MaterialAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplica
 
         using var scope = _factory.Services.CreateScope();
         var response = await scope.ServiceProvider.GetRequiredService<IMaterialAnalyticsService>()
-            .GetMaterials(userId, filter, CancellationToken.None);
+            .GetMaterials(userId, TestCallers.For(scope.ServiceProvider, userId).PersonalWorkspaceId, filter, CancellationToken.None);
 
         // Truncated to the cap plus exactly one rollup row.
         Assert.Equal(MaterialAnalyticsService.MaxGroups + 1, response.ByType.Count);

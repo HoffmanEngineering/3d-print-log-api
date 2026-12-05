@@ -25,7 +25,7 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
         ("10–25", 10m, 25m), ("25–50", 25m, 50m), ("50–100", 50m, 100m), ("100+", 100m, null),
     };
 
-    public async Task<CostsResponse> GetCosts(long userId, AnalyticsFilter filter, CancellationToken ct)
+    public async Task<CostsResponse> GetCosts(long userId, long workspaceId, AnalyticsFilter filter, CancellationToken ct)
     {
         // ONE clock read per request, taken here at the entry point and threaded down. A
         // request can compute two windows (current and previous), and each of those closes an
@@ -33,12 +33,12 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
         // measure its two halves against two different instants.
         var now = timeProvider.GetUtcNow();
 
-        var current = await Compute(userId, filter, now, ct);
+        var current = await Compute(userId, workspaceId, filter, now, ct);
 
         var previousFilter = PreviousWindow.For(filter, now);
         if (previousFilter is null) return current;
 
-        var previous = await Compute(userId, previousFilter, now, ct);
+        var previous = await Compute(userId, workspaceId, previousFilter, now, ct);
 
         // Only the SCALAR tiles carry a delta. A bucket-by-bucket delta on a series is a
         // different chart, not a delta, and the spec asks for tile deltas.
@@ -58,20 +58,20 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
     /// computations behind one response cannot disagree about when "now" was.
     /// </param>
     private async Task<CostsResponse> Compute(
-        long userId, AnalyticsFilter filter, DateTimeOffset now, CancellationToken ct)
+        long userId, long workspaceId, AnalyticsFilter filter, DateTimeOffset now, CancellationToken ct)
     {
         filter.TryResolveTimeZone(out var zone);
         zone ??= TimeZoneInfo.Utc;
         var granularity = filter.ResolveGranularity();
 
-        var scoped = AnalyticsQueryScope.Scope(
-            context.Prints.AsNoTracking(), userId, filter, filter.FromDate, filter.ToDate);
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            context.Prints.AsNoTracking(), workspaceId, filter, filter.FromDate, filter.ToDate);
 
         var counts = await AnalyticsPrintCounts.Load(scoped, ct);
         var coverage = new CoverageBuilder("prints") { Total = counts.Total };
         coverage.UndatedCount = filter.HasRange ? 0 : counts.Undated;
 
-        var projection = await AnalyticsCostProjection.Project(context, userId, scoped, ct);
+        var projection = await AnalyticsCostProjection.Project(context, userId, workspaceId, scoped, ct);
         var currency = projection.Inputs.UserCurrency;
 
         if (projection.RowCapExceeded)
@@ -87,7 +87,7 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
         var filamentSpend = Sum(projection.Prints.Select(p => p.FilamentCost));
         var electricitySpend = Sum(projection.Prints.Select(p => p.ElectricityCost));
 
-        var maintenance = await LoadMaintenance(userId, filter, zone, coverage, ct);
+        var maintenance = await LoadMaintenance(workspaceId, filter, zone, coverage, ct);
         var maintenanceSpend = maintenance.Count == 0
             ? (decimal?)null
             : maintenance.Sum(m => m.Cost);
@@ -100,8 +100,8 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
             .Where(p => p.Status == Print.PrintStatus.Failed || p.Status == Print.PrintStatus.Cancelled)
             .Select(p => p.Total));
 
-        var byMaterialType = await ByFilamentAttribute(userId, scoped, projection, byBrand: false, ct);
-        var byBrand = await ByFilamentAttribute(userId, scoped, projection, byBrand: true, ct);
+        var byMaterialType = await ByFilamentAttribute(workspaceId, scoped, projection, byBrand: false, ct);
+        var byBrand = await ByFilamentAttribute(workspaceId, scoped, projection, byBrand: true, ct);
 
         var costCoverage = coverage.Build();
 
@@ -228,7 +228,7 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
     /// these deliberately do not have to sum to FilamentSpend when rows were excluded.
     /// </summary>
     private async Task<IReadOnlyList<CostGroup>> ByFilamentAttribute(
-        long userId, IQueryable<Print> scoped, CostProjection projection,
+        long workspaceId, IQueryable<Print> scoped, CostProjection projection,
         bool byBrand, CancellationToken ct)
     {
         // `scoped` IS the projection's population — AnalyticsCostProjection.Project reads it
@@ -242,7 +242,7 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
         // while working on SQL Server. This form is a plain INNER JOIN on every provider.
         var rows = await scoped
             .SelectMany(p => p.FilamentUsage!, (p, pf) => new { p, pf })
-            .Where(x => x.pf.Filament != null && x.pf.Filament.CreatedById == userId)
+            .Where(x => x.pf.Filament != null && x.pf.Filament.WorkspaceId == workspaceId)
             .Select(x => new
             {
                 PrintId = x.p.Id,
@@ -297,11 +297,11 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
     }
 
     private async Task<IReadOnlyList<(long PrinterId, DateOnly Date, DateTimeOffset Instant, decimal Cost)>> LoadMaintenance(
-        long userId, AnalyticsFilter filter, TimeZoneInfo zone,
+        long workspaceId, AnalyticsFilter filter, TimeZoneInfo zone,
         CoverageBuilder coverage, CancellationToken ct)
     {
         var query = context.PrinterMaintenance.AsNoTracking()
-            .Where(m => m.Printer.UserId == userId && m.Done);
+            .Where(m => m.Printer.WorkspaceId == workspaceId && m.Done);
 
         if (filter.PrinterIds.Count > 0)
             query = query.Where(m => filter.PrinterIds.Contains(m.PrinterId));

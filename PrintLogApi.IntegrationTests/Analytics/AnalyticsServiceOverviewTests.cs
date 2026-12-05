@@ -2,6 +2,7 @@
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Analytics;
 
@@ -25,8 +26,9 @@ public class AnalyticsServiceOverviewTests : IClassFixture<Mcp.McpDataWebApplica
     {
         using var scope = _factory.Services.CreateScope();
         var svc = scope.ServiceProvider.GetRequiredService<IAnalyticsService>();
+        var user = userId ?? Mcp.McpTestData.MetricsUserId;
         filter.Normalize();
-        return await svc.GetOverview(userId ?? Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+        return await svc.GetOverview(user, TestCallers.For(scope.ServiceProvider, user).PersonalWorkspaceId, filter, CancellationToken.None);
     }
 
     private static AnalyticsFilter AllTime() => new() { TimeZone = "UTC" };

@@ -2,6 +2,7 @@
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Analytics;
 
@@ -15,16 +16,17 @@ public class AnalyticsQueryScopeTests : IClassFixture<Mcp.McpDataWebApplicationF
         scope.ServiceProvider.GetRequiredService<PrintLogContext>();
 
     [Fact]
-    public async Task Scope_ReturnsOnlyTheTenantsPrints()
+    public async Task Scope_ReturnsOnlyTheWorkspacesPrints()
     {
         using var scope = _factory.Services.CreateScope();
         var db = Db(scope);
 
-        var scoped = AnalyticsQueryScope.Scope(
-            db.Prints.AsNoTracking(), Mcp.McpTestData.MetricsUserId, new AnalyticsFilter(), null, null);
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            db.Prints.AsNoTracking(), TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, new AnalyticsFilter(), null, null);
 
-        Assert.All(await scoped.ToListAsync(cancellationToken: TestContext.Current.CancellationToken),
-            p => Assert.Equal(Mcp.McpTestData.MetricsUserId, p.CreatedById));
+        var workspaceId = TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId;
+        Assert.All(await scoped.Include(p => p.Printer).ToListAsync(cancellationToken: TestContext.Current.CancellationToken),
+            p => Assert.Equal(workspaceId, p.Printer.WorkspaceId));
     }
 
     [Fact]
@@ -34,8 +36,8 @@ public class AnalyticsQueryScopeTests : IClassFixture<Mcp.McpDataWebApplicationF
         var db = Db(scope);
 
         var filter = new AnalyticsFilter { PrinterIds = { long.MaxValue } };
-        var scoped = AnalyticsQueryScope.Scope(
-            db.Prints.AsNoTracking(), Mcp.McpTestData.MetricsUserId, filter, null, null);
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            db.Prints.AsNoTracking(), TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, null, null);
 
         Assert.Empty(await scoped.ToListAsync(cancellationToken: TestContext.Current.CancellationToken));
     }
@@ -50,15 +52,15 @@ public class AnalyticsQueryScopeTests : IClassFixture<Mcp.McpDataWebApplicationF
         var filter = new AnalyticsFilter();
 
         var before = await AnalyticsQueryScope
-            .Scope(db.Prints.AsNoTracking(), Mcp.McpTestData.MetricsUserId, filter,
+            .ForWorkspace(db.Prints.AsNoTracking(), TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter,
                    boundary.AddYears(-5), boundary)
             .CountAsync(cancellationToken: TestContext.Current.CancellationToken);
         var after = await AnalyticsQueryScope
-            .Scope(db.Prints.AsNoTracking(), Mcp.McpTestData.MetricsUserId, filter,
+            .ForWorkspace(db.Prints.AsNoTracking(), TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter,
                    boundary, boundary.AddYears(5))
             .CountAsync(cancellationToken: TestContext.Current.CancellationToken);
         var whole = await AnalyticsQueryScope
-            .Scope(db.Prints.AsNoTracking(), Mcp.McpTestData.MetricsUserId, filter,
+            .ForWorkspace(db.Prints.AsNoTracking(), TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter,
                    boundary.AddYears(-5), boundary.AddYears(5))
             .CountAsync(cancellationToken: TestContext.Current.CancellationToken);
 
@@ -71,11 +73,11 @@ public class AnalyticsQueryScopeTests : IClassFixture<Mcp.McpDataWebApplicationF
         using var scope = _factory.Services.CreateScope();
         var db = Db(scope);
 
-        var all = AnalyticsQueryScope.Scope(
-            db.Prints.AsNoTracking(), Mcp.McpTestData.MetricsUserId, new AnalyticsFilter(), null, null);
+        var all = AnalyticsQueryScope.ForWorkspace(
+            db.Prints.AsNoTracking(), TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, new AnalyticsFilter(), null, null);
 
-        var ranged = AnalyticsQueryScope.Scope(
-            db.Prints.AsNoTracking(), Mcp.McpTestData.MetricsUserId, new AnalyticsFilter(),
+        var ranged = AnalyticsQueryScope.ForWorkspace(
+            db.Prints.AsNoTracking(), TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, new AnalyticsFilter(),
             new DateTimeOffset(1990, 1, 1, 0, 0, 0, TimeSpan.Zero),
             new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero));
 

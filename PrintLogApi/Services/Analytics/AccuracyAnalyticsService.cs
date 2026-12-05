@@ -24,7 +24,7 @@ public sealed class AccuracyAnalyticsService(PrintLogContext context, TimeProvid
         int EstimatedSeconds, int ActualSeconds,
         long EstimatedMg, long ActualMg);
 
-    public async Task<AccuracyResponse> GetAccuracy(long userId, AnalyticsFilter filter, CancellationToken ct)
+    public async Task<AccuracyResponse> GetAccuracy(long userId, long workspaceId, AnalyticsFilter filter, CancellationToken ct)
     {
         // ONE clock read per request, taken here at the entry point and threaded down. A
         // request can compute two windows (current and previous), and each of those closes an
@@ -32,12 +32,12 @@ public sealed class AccuracyAnalyticsService(PrintLogContext context, TimeProvid
         // measure its two halves against two different instants.
         var now = timeProvider.GetUtcNow();
 
-        var current = await Compute(userId, filter, now, ct);
+        var current = await Compute(workspaceId, filter, now, ct);
 
         var previousFilter = PreviousWindow.For(filter, now);
         if (previousFilter is null) return current;
 
-        var previous = await Compute(userId, previousFilter, now, ct);
+        var previous = await Compute(workspaceId, previousFilter, now, ct);
 
         // Only the SCALAR medians carry a delta. The scatter, the trend and the per-group
         // rows are not tiles, and a per-bucket delta is a different chart.
@@ -60,14 +60,14 @@ public sealed class AccuracyAnalyticsService(PrintLogContext context, TimeProvid
     /// computations behind one response cannot disagree about when "now" was.
     /// </param>
     private async Task<AccuracyResponse> Compute(
-        long userId, AnalyticsFilter filter, DateTimeOffset now, CancellationToken ct)
+        long workspaceId, AnalyticsFilter filter, DateTimeOffset now, CancellationToken ct)
     {
         filter.TryResolveTimeZone(out var zone);
         zone ??= TimeZoneInfo.Utc;
         var granularity = filter.ResolveGranularity();
 
-        var scoped = AnalyticsQueryScope.Scope(
-            context.Prints.AsNoTracking(), userId, filter, filter.FromDate, filter.ToDate);
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            context.Prints.AsNoTracking(), workspaceId, filter, filter.FromDate, filter.ToDate);
 
         var counts = await AnalyticsPrintCounts.Load(scoped, ct);
         var coverage = new CoverageBuilder("prints") { Total = counts.Total };
@@ -91,8 +91,8 @@ public sealed class AccuracyAnalyticsService(PrintLogContext context, TimeProvid
                 // this projection reads a printer's NAME, make and model, so an unowned
                 // reference would surface another user's machine — and its id — as a group
                 // label the caller can click through on.
-                PrinterOwned = p.Printer.UserId == userId,
-                PrinterName = p.Printer.UserId == userId
+                PrinterOwned = p.Printer.WorkspaceId == workspaceId,
+                PrinterName = p.Printer.WorkspaceId == workspaceId
                     ? (p.Printer.Name ?? (p.Printer.Make + " " + p.Printer.Model))
                     : null,
                 p.StartDate,
@@ -151,7 +151,7 @@ public sealed class AccuracyAnalyticsService(PrintLogContext context, TimeProvid
             r => new AccuracySample(r.EstimatedSeconds, r.ActualSeconds));
 
         var (byMaterial, materialSuppressedPrintIds) =
-            await GroupByMaterial(userId, scoped, coverage, ct);
+            await GroupByMaterial(workspaceId, scoped, coverage, ct);
 
         // SampleTooSmall is counted in PRINTS, because that is this record's declared
         // population. A count of suppressed GROUPS would be a number in the wrong unit — the
@@ -210,7 +210,7 @@ public sealed class AccuracyAnalyticsService(PrintLogContext context, TimeProvid
     /// groups; the print ids let it union rather than add across the two axes.
     /// </summary>
     private async Task<(IReadOnlyList<AccuracyGroup> Groups, IReadOnlyCollection<long> SuppressedPrintIds)> GroupByMaterial(
-        long userId, IQueryable<Print> scoped, CoverageBuilder coverage, CancellationToken ct)
+        long workspaceId, IQueryable<Print> scoped, CoverageBuilder coverage, CancellationToken ct)
     {
         // Two questions, two units, deliberately — this is not an inconsistency:
         //
@@ -238,7 +238,7 @@ public sealed class AccuracyAnalyticsService(PrintLogContext context, TimeProvid
         // inner-filter form is a correlated subquery needing SQL APPLY, unsupported on SQLite.
         var rows = await scoped
             .SelectMany(p => p.FilamentUsage!, (p, pf) => new { p, pf })
-            .Where(x => x.pf.Filament != null && x.pf.Filament.CreatedById == userId)
+            .Where(x => x.pf.Filament != null && x.pf.Filament.WorkspaceId == workspaceId)
             // An estimate compared with itself is not a sample (printlog-bridge#82).
             .Where(x => !x.pf.ActualIsEstimate)
             .Select(x => new

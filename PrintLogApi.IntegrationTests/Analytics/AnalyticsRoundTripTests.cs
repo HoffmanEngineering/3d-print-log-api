@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Analytics;
 
@@ -67,6 +68,13 @@ public class AnalyticsRoundTripTests : IClassFixture<Mcp.McpDataWebApplicationFa
         return (new PrintLogContext(options), counter);
     }
 
+    /// <summary>The metrics user's personal workspace, read before the counting context exists.</summary>
+    private long MetricsWorkspaceId()
+    {
+        using var scope = _factory.Services.CreateScope();
+        return TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId;
+    }
+
     private static AnalyticsFilter Ranged()
     {
         var filter = new AnalyticsFilter
@@ -86,7 +94,7 @@ public class AnalyticsRoundTripTests : IClassFixture<Mcp.McpDataWebApplicationFa
         using (context)
         {
             var service = new ActivityAnalyticsService(context, TimeProvider.System);
-            await service.GetActivity(Mcp.McpTestData.MetricsUserId, Ranged(), CancellationToken.None);
+            await service.GetActivity(Mcp.McpTestData.MetricsUserId, MetricsWorkspaceId(), Ranged(), CancellationToken.None);
         }
 
         // Measured at 5. Was 8 before the aggregates were collapsed.
@@ -101,7 +109,7 @@ public class AnalyticsRoundTripTests : IClassFixture<Mcp.McpDataWebApplicationFa
         using (context)
         {
             var service = new ActivityAnalyticsService(context, TimeProvider.System);
-            await service.GetActivity(Mcp.McpTestData.MetricsUserId, Ranged(), CancellationToken.None);
+            await service.GetActivity(Mcp.McpTestData.MetricsUserId, MetricsWorkspaceId(), Ranged(), CancellationToken.None);
         }
 
         // The response's currency and the cost projection's rate come from the same read.
@@ -118,7 +126,7 @@ public class AnalyticsRoundTripTests : IClassFixture<Mcp.McpDataWebApplicationFa
         using (context)
         {
             var service = new CostAnalyticsService(context, TimeProvider.System);
-            await service.GetCosts(Mcp.McpTestData.MetricsUserId, Ranged(), CancellationToken.None);
+            await service.GetCosts(Mcp.McpTestData.MetricsUserId, MetricsWorkspaceId(), Ranged(), CancellationToken.None);
         }
 
         // Measured at 6. Was 7.
@@ -133,7 +141,7 @@ public class AnalyticsRoundTripTests : IClassFixture<Mcp.McpDataWebApplicationFa
         using (context)
         {
             var service = new MaterialAnalyticsService(context, TimeProvider.System);
-            await service.GetMaterials(Mcp.McpTestData.MetricsUserId, Ranged(), CancellationToken.None);
+            await service.GetMaterials(Mcp.McpTestData.MetricsUserId, MetricsWorkspaceId(), Ranged(), CancellationToken.None);
         }
 
         var settingsReads = counter.Commands.FindAll(c => c.Contains("UserSettings")).Count;
@@ -147,7 +155,7 @@ public class AnalyticsRoundTripTests : IClassFixture<Mcp.McpDataWebApplicationFa
         using (context)
         {
             var service = new AnalyticsService(context, TimeProvider.System);
-            await service.GetOverview(Mcp.McpTestData.MetricsUserId, Ranged(), CancellationToken.None);
+            await service.GetOverview(Mcp.McpTestData.MetricsUserId, MetricsWorkspaceId(), Ranged(), CancellationToken.None);
         }
 
         // Overview is the widest tab: four metric sums that must stay top-level so the shared

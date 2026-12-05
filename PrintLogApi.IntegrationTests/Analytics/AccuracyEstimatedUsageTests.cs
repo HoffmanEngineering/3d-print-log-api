@@ -2,6 +2,7 @@
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Analytics;
 
@@ -73,7 +74,7 @@ public class AccuracyEstimatedUsageTests(CustomWebApplicationFactory factory) : 
         var service = scope.ServiceProvider.GetRequiredService<IAccuracyAnalyticsService>();
         var filter = new AnalyticsFilter { TimeZone = "UTC" };
         filter.Normalize();
-        return await service.GetAccuracy(userId, filter, TestContext.Current.CancellationToken);
+        return await service.GetAccuracy(userId, TestCallers.For(scope.ServiceProvider, userId).PersonalWorkspaceId, filter, TestContext.Current.CancellationToken);
     }
 
     private async Task<long> SeedAsync(int measuredPrints, int estimatedPrints, int mixedPrints = 0)

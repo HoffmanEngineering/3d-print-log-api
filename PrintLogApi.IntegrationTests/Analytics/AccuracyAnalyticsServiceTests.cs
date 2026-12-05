@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Analytics;
 
@@ -17,7 +18,7 @@ public class AccuracyAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplica
         using var scope = _factory.Services.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<IAccuracyAnalyticsService>();
         filter.Normalize();
-        return await service.GetAccuracy(Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+        return await service.GetAccuracy(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
     }
 
     [Fact]
