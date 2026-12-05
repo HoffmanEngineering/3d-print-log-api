@@ -10,6 +10,10 @@ public class Printer
     public long Id { get; set; }
 
     public long UserId { get; set; }
+
+    /// <summary>The workspace that owns this row. Nullable until the workspaces cleanup migration.</summary>
+    public long? WorkspaceId { get; set; }
+    public Workspace? Workspace { get; set; }
     public User User { get; set; } = null!;
 
     [MaxLength(50)]

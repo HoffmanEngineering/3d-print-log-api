@@ -20,6 +20,10 @@ public class Filament : TimestampEntity
     [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public Guid Id { get; set; }
 
+    /// <summary>The workspace that owns this row. Nullable until the workspaces cleanup migration.</summary>
+    public long? WorkspaceId { get; set; }
+    public Workspace? Workspace { get; set; }
+
     /// <summary>
     /// The owner's own short number for this spool: 1, 2, 3… per user (#174). Spoolman clients
     /// address spools by integer id, and a user can write it on a label or type it into
