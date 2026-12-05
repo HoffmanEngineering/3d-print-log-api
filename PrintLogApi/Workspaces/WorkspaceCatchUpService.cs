@@ -6,8 +6,11 @@ using PrintLogApi.Models;
 
 namespace PrintLogApi.Workspaces;
 
-/// <summary>What one catch-up run filled in.</summary>
-public sealed record WorkspaceCatchUpResult(int Workspaces, int Rows);
+/// <summary>
+/// What one catch-up run filled in, and how many owned rows still have no workspace afterwards
+/// (rows a lists, sync, webhooks and usage cannot see until they get one).
+/// </summary>
+public sealed record WorkspaceCatchUpResult(int Workspaces, int Rows, int Unassigned);
 
 /// <summary>
 /// Repeats the AddWorkspaces backfill after a deploy. The previous app version keeps writing
@@ -70,13 +73,20 @@ public sealed class WorkspaceCatchUpService(
 
         var workspaces = await CreateMissingPersonalWorkspacesAsync(db, ct);
         var rows = await FillWorkspaceIdsAsync(db, ct);
+        var unassigned = await CountUnassignedAsync(db, ct);
 
-        var result = new WorkspaceCatchUpResult(workspaces, rows);
+        var result = new WorkspaceCatchUpResult(workspaces, rows, unassigned);
         logger.LogInformation("Workspace catch-up created {Workspaces} personal workspaces and filled {Rows} rows", workspaces, rows);
+        if (unassigned > 0)
+        {
+            logger.LogWarning("Workspace catch-up left {Unassigned} owned rows without a workspace", unassigned);
+        }
+
         telemetry.TrackEvent("WorkspaceCatchUp", new Dictionary<string, string>
         {
             ["Workspaces"] = workspaces.ToString(CultureInfo.InvariantCulture),
             ["Rows"] = rows.ToString(CultureInfo.InvariantCulture),
+            ["Unassigned"] = unassigned.ToString(CultureInfo.InvariantCulture),
         });
         return result;
     }
@@ -149,6 +159,22 @@ public sealed class WorkspaceCatchUpService(
         rows += await FillAsync("Printers", () => db.Printers
             .Where(x => x.WorkspaceId == null && personal.Any(w => w.CreatedById == x.UserId))
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.UserId).Select(w => (long?)w.Id).FirstOrDefault()), ct), ct);
+        // A spool the previous release numbered from the user's counter can carry a number the
+        // personal workspace already holds. Filled as is, it would violate the
+        // (WorkspaceId, SpoolNumber) index and fail the statement for every user's spools. It
+        // loses the number instead, and NumberUnnumberedSpoolsAsync gives it the next one on the
+        // first lookup by number. `o.WorkspaceId != null` keeps EF's null semantics from
+        // matching two unassigned rows to each other.
+        var renumbered = await FillAsync("Filaments (numbers already taken)", () => db.Filaments
+            .Where(x => x.WorkspaceId == null && x.SpoolNumber != null && db.Filaments.Any(o =>
+                o.WorkspaceId != null && o.SpoolNumber == x.SpoolNumber &&
+                o.WorkspaceId == personal.Where(w => w.CreatedById == x.CreatedById).Select(w => (long?)w.Id).FirstOrDefault()))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.SpoolNumber, (int?)null), ct), ct);
+        if (renumbered > 0)
+        {
+            logger.LogWarning("Workspace catch-up cleared {Count} spool numbers already taken in their personal workspace", renumbered);
+        }
+
         rows += await FillAsync("Filaments", () => db.Filaments
             .Where(x => x.WorkspaceId == null && personal.Any(w => w.CreatedById == x.CreatedById))
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.CreatedById).Select(w => (long?)w.Id).FirstOrDefault()), ct), ct);
@@ -169,6 +195,30 @@ public sealed class WorkspaceCatchUpService(
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkspaceId, x => personal.Where(w => w.CreatedById == x.UserId).Select(w => (long?)w.Id).FirstOrDefault()), ct), ct);
 
         return rows;
+    }
+
+    /// <summary>
+    /// Owned rows still without a workspace. UserApiKeys are left out: a null WorkspaceId is a
+    /// user key. -1 when the counts themselves fail, so a broken database still reads as a
+    /// problem.
+    /// </summary>
+    private async Task<int> CountUnassignedAsync(PrintLogContext db, CancellationToken ct)
+    {
+        try
+        {
+            return await db.Printers.CountAsync(x => x.WorkspaceId == null, ct)
+                + await db.Filaments.CountAsync(x => x.WorkspaceId == null, ct)
+                + await db.Projects.CountAsync(x => x.WorkspaceId == null, ct)
+                + await db.DeviceGrants.CountAsync(x => x.WorkspaceId == null, ct)
+                + await db.Connections.CountAsync(x => x.WorkspaceId == null, ct)
+                + await db.SpoolmanConnections.CountAsync(x => x.WorkspaceId == null, ct)
+                + await db.WebhookSubscriptions.CountAsync(x => x.WorkspaceId == null, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Workspace catch-up could not count unassigned rows");
+            return -1;
+        }
     }
 
     /// <summary>
