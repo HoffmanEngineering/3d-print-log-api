@@ -47,8 +47,11 @@ public static class WorkspaceModelConfiguration
 
         modelBuilder.Entity<Filament>().HasOne(x => x.Workspace).WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.NoAction);
         modelBuilder.Entity<Filament>().HasIndex(x => x.WorkspaceId);
-        // Spool numbers are unique per workspace. The old (CreatedById, SpoolNumber) index stays
-        // until the cleanup migration; in Phase 0 the two say the same thing.
+        // Spool numbers are unique per workspace. DropPerUserSpoolNumberIndex made the old
+        // (CreatedById, SpoolNumber) index non-unique, so the release before workspaces (during a
+        // deploy, or after a rollback) has no uniqueness in the database: reserving on the shared
+        // Users.LastSpoolNumber row (FilamentService.ReserveSpoolNumberAsync) is what keeps its
+        // numbers apart from this release's.
         modelBuilder.Entity<Filament>()
             .HasIndex(x => new { x.WorkspaceId, x.SpoolNumber })
             .IsUnique()

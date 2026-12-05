@@ -94,6 +94,9 @@ does not stop the rest. A spool whose number its personal workspace already hold
 without the number and renumbered on its first lookup by number. The `WorkspaceCatchUp` event
 carries `Unassigned`, the owned rows still without a workspace after the run: above 0, those rows
 are missing from lists, sync, webhooks and usage.
+The ten-minute run is the last one: if it fails too (a timeout on a busy S0, or the 60 s limit on
+the first run), or `Unassigned` stays above 0, restart the app. The first run repeats the fill
+before the app serves requests.
 
 The migrations are split for the same reason: `AddWorkspaces` is schema only, so its locks on the
 live tables are short, and `BackfillWorkspaces` builds the `WorkspaceId` indexes online and fills
