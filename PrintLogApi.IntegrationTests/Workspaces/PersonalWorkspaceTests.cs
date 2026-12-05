@@ -252,6 +252,24 @@ public class PersonalWorkspaceTests(CustomWebApplicationFactory factory) : IClas
         Assert.False(await db.Users.AnyAsync(u => u.Id == user.Id, Ct));
     }
 
+    [Fact]
+    public async Task PreviousRelease_DeletingTheUserRow_TakesTheirPersonalWorkspaceAndMembershipWithIt()
+    {
+        // The release before workspaces (still serving during the deploy, or redeployed as a
+        // rollback) deletes a user's data and then the Users row, and has never heard of
+        // Workspaces or Memberships. Their foreign keys must not block that last delete.
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+        var user = await NewUserAsync(db);
+        var workspaceId = await PersonalWorkspaces.GetOrCreateAsync(db, user.Id, Ct);
+        db.ChangeTracker.Clear();
+
+        await db.Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync(Ct);
+
+        Assert.False(await db.Memberships.AnyAsync(m => m.UserId == user.Id, Ct));
+        Assert.False(await db.Workspaces.AnyAsync(w => w.Id == workspaceId, Ct));
+    }
+
     /// <summary>
     /// A user and three owned rows with no workspace at all, as the previous app version leaves
     /// them: saved through the hook, then stripped with set-based statements that bypass it.
