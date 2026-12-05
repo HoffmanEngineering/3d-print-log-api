@@ -982,6 +982,10 @@ namespace PrintLogApi.Migrations
 
                     b.HasIndex("WorkspaceId");
 
+                    b.HasIndex("CreatedById", "SpoolNumber")
+                        .IsUnique()
+                        .HasFilter("[SpoolNumber] IS NOT NULL");
+
                     b.HasIndex("WorkspaceId", "SpoolNumber")
                         .IsUnique()
                         .HasDatabaseName("IX_Filaments_WorkspaceId_SpoolNumber")
@@ -1835,7 +1839,7 @@ namespace PrintLogApi.Migrations
                     b.HasIndex("PrinterId", "StartDate")
                         .HasDatabaseName("IX_Prints_PrinterId_StartDate");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("PrinterId", "StartDate"), new[] { "Status", "CreatedById", "CreatedDate", "ViewStatus", "Title", "ProjectId", "Source", "Slicer", "PrintTimeInSeconds", "EstimatedPrintTimeInSeconds", "FilamentUsageMg", "EstimatedFilamentUsageMg" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("PrinterId", "StartDate"), new[] { "Status" });
 
                     b.HasIndex("CreatedById", "ExternalSource", "ExternalId")
                         .IsUnique()
