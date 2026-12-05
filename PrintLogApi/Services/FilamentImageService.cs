@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
+using PrintLogApi.Services.PlanLimits;
 
 namespace PrintLogApi.Services;
 
@@ -9,16 +10,20 @@ public class FilamentImageService(
     IBlobStorageService blobStorage,
     IImageProcessingService imageProcessing,
     IMediaStorageQuotaService quota,
-    IFilamentService filamentService) : IFilamentImageService
+    IPlanLimits planLimits) : IFilamentImageService
 {
     public async Task<FilamentImage> AddImageAsync(
         Guid filamentId, Stream content, long userId, CancellationToken ct = default)
     {
-        _ = await context.Filaments
-                .FirstOrDefaultAsync(f => f.Id == filamentId && f.CreatedById == userId, ct)
+        var filament = await context.Filaments
+                .Where(f => f.Id == filamentId && f.CreatedById == userId)
+                .Select(f => new { f.WorkspaceId, f.CreatedById })
+                .FirstOrDefaultAsync(ct)
             ?? throw new DoesNotExistException();
 
-        var maxImages = await filamentService.GetMaxImagesPerFilament(userId);
+        // The spool's workspace decides both the cap and the quota (spec section 8).
+        var maxImages = PlanLimitValues.For(await planLimits.ForResourceAsync(filament.WorkspaceId, filament.CreatedById, ct)).MaxImages;
+        var workspaceId = await quota.WorkspaceOfAsync(filament.WorkspaceId, filament.CreatedById, ct);
 
         // Decode BEFORE touching storage: an invalid upload must not create blobs.
         var processed = await imageProcessing.ProcessAsync(content, ct);
@@ -27,7 +32,7 @@ public class FilamentImageService(
         // caps how many filaments a user creates. The calculation lives in one service so
         // enforcement and the usage figure the user is shown cannot drift apart.
         var newBytes = processed.Original.LongLength + (processed.Thumbnail?.LongLength ?? 0);
-        await quota.EnsureCapacityAsync(userId, newBytes, ct);
+        await quota.EnsureCapacityAsync(workspaceId, newBytes, ct);
 
         // SqlServerRetryingExecutionStrategy forbids user-initiated transactions unless they run
         // inside an execution strategy, so the whole tx is the retriable unit. The integration

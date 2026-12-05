@@ -8,9 +8,6 @@ public interface IPrinterService
 {
     Task DeletePrinter(long printerId);
 
-    /// <summary>Images allowed on one printer, by subscription tier.</summary>
-    Task<int> GetMaxImagesPerPrinter(long userId);
-
     /// <summary>Signs every image on a printer into its detail DTO.</summary>
     Task HydrateDetailImageUrlsAsync(PrinterDetailDto detail, CancellationToken ct = default);
 

@@ -25,6 +25,7 @@ using PrintLogApi.Services.PublicPrints;
 using PrintLogApi.Services.SlicerSettings;
 using static PrintLogApi.Models.Print;
 using PrintLogApi.Workspaces;
+using PrintLogApi.Services.PlanLimits;
 
 namespace PrintLogApi.Controllers;
 
@@ -51,7 +52,8 @@ public class PrintsController(
     SocialImageLookup socialImages,
     IBridgePrintGuard bridgePrintGuard,
     PublicPrintIndexCache publicPrints,
-    IWorkspaceContext workspaceContext) : ControllerBase
+    IWorkspaceContext workspaceContext,
+    IPlanLimits planLimits) : ControllerBase
 {
     private const string printImageContainerName = BlobContainers.PrintImages;
     private const string PRINT_SUMMARY_CACHE_PREFIX = "print_summary_";
@@ -1497,7 +1499,8 @@ public class PrintsController(
         }
 
         // Check image limit
-        var maxImages = await printService.GetMaxImagesPerPrint(userId.Value);
+        // The printer's workspace decides the cap (spec section 8).
+        var maxImages = PlanLimitValues.For(await planLimits.ForResourceAsync(print.Printer.WorkspaceId, print.Printer.UserId, HttpContext.RequestAborted)).MaxImages;
         var existingImageCount = await context.PrintImages.CountAsync(pi => pi.PrintId == id);
         if (existingImageCount >= maxImages)
         {

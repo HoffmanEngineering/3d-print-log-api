@@ -1668,18 +1668,6 @@ public class FilamentService(
     /// <param name="filament">The filament to add</param>
     /// <param name="userId">The user adding the filament</param>
     /// <returns></returns>
-    public async Task<int> GetMaxImagesPerFilament(long userId)
-    {
-        var subscription = await context.Subscriptions
-            .Where(s => s.UserId == userId)
-            .AsNoTracking()
-            .SingleOrDefaultAsync();
-
-        return subscription?.Status == SubscriptionStatus.Active
-            ? SubscriptionLimits.ProMaxImages
-            : SubscriptionLimits.FreeMaxImages;
-    }
-
     public async Task<Filament> AddFilament(AddFilamentDto filament, long userId)
     {
         // Before anything else, so an invalid or taken tag rejects the whole create (#147).

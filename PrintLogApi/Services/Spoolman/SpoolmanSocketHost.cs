@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Authentication.Spoolman;
 using PrintLogApi.Extensions;
 using PrintLogApi.Models;
+using PrintLogApi.Services.PlanLimits;
 
 namespace PrintLogApi.Services.Spoolman;
 
@@ -202,8 +203,8 @@ public sealed class SpoolmanSocketHost(
     private async Task<string> TierAsync(long userId, CancellationToken ct, IServiceProvider? services = null)
     {
         await using var scope = services is null ? scopes.CreateAsyncScope() : (AsyncServiceScope?)null;
-        var db = (services ?? scope!.Value.ServiceProvider).GetRequiredService<PrintLogContext>();
-        var pro = await db.Subscriptions.AnyAsync(s => s.UserId == userId && s.Status == SubscriptionStatus.Active, ct);
+        var limits = (services ?? scope!.Value.ServiceProvider).GetRequiredService<IPlanLimits>();
+        var pro = await limits.ForUserAsync(userId, ct) == PlanTier.Pro;
         return pro ? SpoolmanSocketMetrics.Pro : SpoolmanSocketMetrics.Free;
     }
 

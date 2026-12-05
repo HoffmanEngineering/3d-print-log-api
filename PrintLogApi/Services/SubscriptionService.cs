@@ -8,6 +8,8 @@ using PrintLogApi.Models.DTOs.Subscription;
 using PrintLogApi.Models.Stripe;
 using Stripe;
 using Stripe.Checkout;
+using PrintLogApi.Services.PlanLimits;
+using PlanTier = PrintLogApi.Services.PlanLimits.PlanTier;
 
 namespace PrintLogApi.Services;
 
@@ -20,6 +22,7 @@ public class SubscriptionService : ISubscriptionService
     private readonly INotificationService _notificationService;
     private readonly IMediaStorageQuotaService _quota;
     private readonly Spoolman.ISpoolmanConnectionService _spoolman;
+    private readonly IPlanLimits _planLimits;
 
     public SubscriptionService(
         PrintLogContext context,
@@ -28,7 +31,8 @@ public class SubscriptionService : ISubscriptionService
         IOptions<StripeOptions> stripeOptions,
         INotificationService notificationService,
         IMediaStorageQuotaService quota,
-        Spoolman.ISpoolmanConnectionService spoolman)
+        Spoolman.ISpoolmanConnectionService spoolman,
+        IPlanLimits planLimits)
     {
         _context = context;
         _mapper = mapper;
@@ -37,6 +41,7 @@ public class SubscriptionService : ISubscriptionService
         _notificationService = notificationService;
         _quota = quota;
         _spoolman = spoolman;
+        _planLimits = planLimits;
     }
 
     public async Task<SubscriptionDto> GetSubscriptionForUser(long userId)
@@ -46,7 +51,11 @@ public class SubscriptionService : ISubscriptionService
             .AsNoTracking()
             .SingleOrDefaultAsync();
 
-        bool isPro = subscription?.Status == SubscriptionStatus.Active;
+        // The billing page is about the person: their own plan, and their personal workspace's
+        // storage (the workspace their plan applies to).
+        var tier = await _planLimits.ForUserAsync(userId, CancellationToken.None);
+        var limits = PlanLimitValues.For(tier);
+        bool isPro = tier == PlanTier.Pro;
 
         SubscriptionDto dto;
         if (subscription == null)
@@ -65,13 +74,13 @@ public class SubscriptionService : ISubscriptionService
             dto = _mapper.Map<SubscriptionDto>(subscription);
         }
 
-        dto.MaxImages = isPro ? SubscriptionLimits.ProMaxImages : SubscriptionLimits.FreeMaxImages;
+        dto.MaxImages = limits.MaxImages;
         dto.MaxImagesPerPrint = dto.MaxImages;
-        dto.MaxFilesPerPrint = isPro ? SubscriptionLimits.ProMaxFilesPerPrint : SubscriptionLimits.FreeMaxFilesPerPrint;
-        dto.MaxFileStorageBytes = isPro ? SubscriptionLimits.ProMaxFileStorageBytes : SubscriptionLimits.FreeMaxFileStorageBytes;
+        dto.MaxFilesPerPrint = limits.MaxFilesPerPrint;
+        dto.MaxFileStorageBytes = limits.MaxFileStorageBytes;
         // Reported usage and enforced usage read the same calculator. Reporting a smaller
         // figure than enforcement uses shows the user headroom they do not have.
-        dto.UsedFileStorageBytes = await _quota.GetUsedBytesAsync(userId);
+        dto.UsedFileStorageBytes = await _quota.GetUsedBytesAsync(await _quota.WorkspaceOfAsync(null, userId));
 
         return dto;
     }

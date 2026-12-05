@@ -165,6 +165,7 @@ public class Startup
         services.AddScoped<IProcessedImageWriter, ProcessedImageWriter>();
         services.AddTransient<IFilamentService, FilamentService>();
         services.AddTransient<IMediaStorageQuotaService, MediaStorageQuotaService>();
+        services.AddScoped<PrintLogApi.Services.PlanLimits.IPlanLimits, PrintLogApi.Services.PlanLimits.PlanLimits>();
         services.AddTransient<IFilamentImageService, FilamentImageService>();
         services.AddTransient<IPrinterImageService, PrinterImageService>();
         services.AddTransient<IUserApiKeyService, UserApiKeyService>();
