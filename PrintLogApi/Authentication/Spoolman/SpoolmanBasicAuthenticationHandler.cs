@@ -9,6 +9,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using PrintLogApi.Caching;
 using PrintLogApi.Services.Spoolman;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Authentication.Spoolman;
 
@@ -111,6 +112,12 @@ public sealed class SpoolmanBasicAuthenticationHandler(
         if (credential.PrinterId is { } printerId)
         {
             claims.Add(new Claim(SpoolmanAuthentication.PrinterIdClaim, printerId.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        // Spoolman acts in its connection's workspace (spec section 6.7).
+        if (credential.WorkspaceId is { } workspaceId)
+        {
+            claims.Add(new Claim(WorkspaceClaimTypes.WorkspaceId, workspaceId.ToString(CultureInfo.InvariantCulture)));
         }
 
         var identity = new ClaimsIdentity(claims, SpoolmanAuthentication.Scheme);

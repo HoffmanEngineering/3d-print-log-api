@@ -643,6 +643,13 @@ public class PrintsController(
             return Unauthorized();
         }
 
+        // A device claims only prints in the workspace it was paired into.
+        if (await context.Prints.Where(p => p.Id == id).Select(p => new { p.Printer.WorkspaceId }).FirstOrDefaultAsync(HttpContext.RequestAborted) is { } target
+            && !CredentialReaches(target.WorkspaceId))
+        {
+            return Forbid();
+        }
+
         if (DeviceGrantClaim.Get(User) is { } grantId)
         {
             var decision = await bridgePrintGuard.CheckClaimAsync(userId, grantId, id, claim, HttpContext.RequestAborted);
@@ -1052,8 +1059,17 @@ public class PrintsController(
     /// EditAnyPrint on any, in the print's workspace (its printer's).
     /// </summary>
     private async Task<bool> CanEditPrintAsync(long? workspaceId, long createdById) =>
-        await workspaceContext.GetCallerAsync(HttpContext.RequestAborted) is { } caller
+        CredentialReaches(workspaceId)
+        && await workspaceContext.GetCallerAsync(HttpContext.RequestAborted) is { } caller
         && workspaceAccess.CanEdit(caller, workspaceId, createdById, WorkspaceAction.EditOwnPrint, WorkspaceAction.EditAnyPrint);
+
+    /// <summary>
+    /// Whether the request's credential may act in the workspace. A credential bound to one
+    /// workspace (a device token, a Spoolman connection) acts only there; a sign-in or a user API
+    /// key reaches every workspace its user belongs to.
+    /// </summary>
+    private bool CredentialReaches(long? workspaceId) =>
+        WorkspaceClaimTypes.BoundWorkspaceId(User) is not { } bound || workspaceId == bound;
 
     private Task<long?> PrinterWorkspaceIdAsync(long printerId) =>
         context.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).FirstOrDefaultAsync(HttpContext.RequestAborted);
@@ -1095,6 +1111,13 @@ public class PrintsController(
         if (!userId.HasValue)
         {
             return Unauthorized();
+        }
+
+        // A bridge reports only on printers in its own workspace (spec section 6.4), even ones
+        // its user may log prints on from the web app. Today's answer for a printer not theirs.
+        if (!CredentialReaches(await PrinterWorkspaceIdAsync(print.PrinterId)))
+        {
+            return BadRequest();
         }
 
         if (DeviceGrantClaim.Get(User) is { } grantId)

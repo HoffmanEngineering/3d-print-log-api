@@ -236,7 +236,7 @@ public class SyncSnapshotCachingTests(SyncTestFactory factory) : IClassFixture<S
         CoreSize size;
         using (var scope = factory.Services.CreateScope())
         {
-            var entry = await SyncSnapshotService.LoadCoreAsync(scope.ServiceProvider.GetRequiredService<PrintLogContext>(), user.Id, "https://www.3dprintlog.com", Ct);
+            var entry = await SyncSnapshotService.LoadCoreAsync(scope.ServiceProvider.GetRequiredService<PrintLogContext>(), TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, "https://www.3dprintlog.com", Ct);
             size = new CoreSize(JsonSerializer.SerializeToUtf8Bytes(entry).Length);
         }
 

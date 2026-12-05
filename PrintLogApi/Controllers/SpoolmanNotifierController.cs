@@ -8,6 +8,7 @@ using PrintLogApi.Extensions;
 using PrintLogApi.Models.DTOs.Moonraker;
 using PrintLogApi.Services.Moonraker;
 using PrintLogApi.Services.Spoolman;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Controllers;
 
@@ -56,7 +57,7 @@ public class SpoolmanNotifierController(IMoonrakerNotifierHandler handler) : Con
         message.PrinterId = printerId;
         try
         {
-            await handler.HandleAsync(userId, message);
+            await handler.HandleAsync(userId, message, WorkspaceClaimTypes.BoundWorkspaceId(User));
         }
         catch (PrinterDoesNotExistException)
         {

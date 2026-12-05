@@ -3,6 +3,7 @@ using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
 using static PrintLogApi.Models.Print;
 using PrintLogApi.Services.PlanLimits;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
@@ -17,6 +18,8 @@ public class PrintEventService(
     ICacheVersionService cacheVersionService,
     TimeProvider clock,
     IPlanLimits planLimits,
+    IWorkspaceCallers workspaceCallers,
+    IWorkspaceAccess workspaceAccess,
     ILogger<PrintEventService> logger) : IPrintEventService
 {
     private const string printImageContainerName = BlobContainers.PrintImages;
@@ -57,7 +60,11 @@ public class PrintEventService(
             throw new PrinterDoesNotExistException($"No printer with id {started.PrinterId} exists.");
         }
 
-        if (started.UserId != printer.UserId)
+        // The printer must be in a workspace where the user can log prints, and in the reporting
+        // credential's own workspace when it is bound to one (spec section 6.7).
+        var roles = await workspaceCallers.ForUserAsync(started.UserId, null, CancellationToken.None);
+        if ((started.WorkspaceId is { } bound && printer.WorkspaceId != bound)
+            || !workspaceAccess.Can(roles, printer.WorkspaceId, WorkspaceAction.CreatePrint))
         {
             throw new UserCannotAccessPrinterException();
         }
@@ -131,12 +138,15 @@ public class PrintEventService(
 
         // Saving straight through the context skips the invalidation the controllers do, so the
         // cached print summary and analytics would keep serving pre-print figures.
-        cacheVersionService.InvalidateUserCache(started.UserId);
+        cacheVersionService.InvalidateResourceCaches(started.UserId, printer.WorkspaceId);
         printStartNotifier.NotifyIfJustStarted(print, previousStatus: null);
         return new PrintStartedResult(print, WasReplayed: false);
     }
 
     public Task<Print?> Finished(PrintFinishedEvent finished) => Finished(finished, retryIfRaced: true);
+
+    private Task<long?> PrinterWorkspaceAsync(long printerId) =>
+        context.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).FirstOrDefaultAsync();
 
     public async Task<bool> HasPrintToFinish(PrintFinishedEvent finished)
     {
@@ -291,7 +301,7 @@ public class PrintEventService(
             context.ChangeTracker.Clear();
             // A loss can also be this request's own commit seen through a retried save (see
             // PrintFinishTransition), so the cache may be stale either way. Invalidating is cheap.
-            cacheVersionService.InvalidateUserCache(finished.UserId);
+            cacheVersionService.InvalidateResourceCaches(finished.UserId, await PrinterWorkspaceAsync(print.PrinterId));
             if (snapshot is not null)
             {
                 await DeleteOrphanedSnapshot(snapshot);
@@ -303,7 +313,7 @@ public class PrintEventService(
             logger.LogWarning("The matching print was finished by another request.");
             return null;
         }
-        cacheVersionService.InvalidateUserCache(finished.UserId);
+        cacheVersionService.InvalidateResourceCaches(finished.UserId, await PrinterWorkspaceAsync(print.PrinterId));
 
         // Only a Printing print matches above, and the save claimed its move out of Printing, so
         // this is the transition to finished and no other request notifies it.
@@ -363,8 +373,10 @@ public class PrintEventService(
     private async Task<bool> ReplaceUsageWithAccumulations(Print print, List<SpoolmanUsage> accumulated, long userId)
     {
         var ids = accumulated.Select(u => u.FilamentId).ToList();
+        // Spools in the print's workspace (its printer's); any other is not the user's to charge.
+        var workspaceId = await PrinterWorkspaceAsync(print.PrinterId);
         var existing = (await context.Filaments
-            .Where(f => ids.Contains(f.Id) && f.CreatedById == userId)
+            .Where(f => ids.Contains(f.Id) && f.WorkspaceId != null && f.WorkspaceId == workspaceId)
             .Select(f => f.Id)
             .ToListAsync()).ToHashSet();
         var kept = accumulated.Where(u => existing.Contains(u.FilamentId)).OrderBy(u => u.UpdatedAt).ToList();

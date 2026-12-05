@@ -57,7 +57,7 @@ public sealed class WebhookDeliveryProcessor(
     private readonly WebhookOptions _options = options.Value;
 
     /// <summary>
-    /// One delivery per enabled subscription of the event's user that selected it, all carrying the
+    /// One delivery per enabled subscription in the print's workspace that selected it, all carrying the
     /// same body. A subscription whose circuit is open (<see cref="WebhookOptions.CircuitBreakerThreshold"/>
     /// failures in a row, the last within <see cref="WebhookOptions.CircuitBreakerCooldown"/>) is
     /// skipped. Once the cooldown has passed, one event claims a single probe with no retries.
@@ -76,15 +76,27 @@ public sealed class WebhookDeliveryProcessor(
             return [];
         }
 
+        // An event belongs to its print's workspace (its printer's), whoever logged the print, and
+        // fires that workspace's subscriptions (spec section 7.3). A print never changes
+        // workspace, so reading it at delivery is the same as carrying it on the event.
+        var workspaceId = await context.Prints.AsNoTracking()
+            .Where(p => p.Id == webhookEvent.PrintId)
+            .Select(p => p.Printer.WorkspaceId)
+            .FirstOrDefaultAsync(ct);
+        if (workspaceId is not { } eventWorkspaceId)
+        {
+            return [];
+        }
+
         var subscriptions = await context.WebhookSubscriptions.AsNoTracking()
-            .Where(w => w.UserId == webhookEvent.UserId && w.Enabled && (w.Events & flag) == flag)
+            .Where(w => w.WorkspaceId == eventWorkspaceId && w.Enabled && (w.Events & flag) == flag)
             .ToListAsync(ct);
         if (subscriptions.Count == 0)
         {
             return [];
         }
 
-        var body = await BuildBody(webhookEvent, ct);
+        var body = await BuildBody(webhookEvent, eventWorkspaceId, ct);
         if (body is null)
         {
             // Deleted before it could be delivered; there is nothing left to describe.
@@ -241,14 +253,14 @@ public sealed class WebhookDeliveryProcessor(
         }
     }
 
-    private async Task<byte[]?> BuildBody(WebhookEvent webhookEvent, CancellationToken ct)
+    private async Task<byte[]?> BuildBody(WebhookEvent webhookEvent, long workspaceId, CancellationToken ct)
     {
-        // A usage row can name another user's spool (written before the ownership checks): its
-        // details are that user's, so only the event user's own spools are described, as
-        // get_print does. A plain comparison against the captured id, so SQL Server translates it.
-        var userId = webhookEvent.UserId;
+        // A usage row can name a spool from another workspace (written before the ownership
+        // checks): its details are not this workspace's, so only the workspace's own spools are
+        // described, as get_print does. A plain comparison against the captured id, so SQL
+        // Server translates it.
         var print = await context.Prints.AsNoTracking()
-            .Where(p => p.Id == webhookEvent.PrintId && p.CreatedById == webhookEvent.UserId)
+            .Where(p => p.Id == webhookEvent.PrintId && p.Printer.WorkspaceId == workspaceId)
             .Select(p => new
             {
                 p.Id,
@@ -262,10 +274,10 @@ public sealed class WebhookDeliveryProcessor(
                 Filament = p.FilamentUsage!.Select(f => new
                 {
                     f.FilamentId,
-                    Name = f.Filament != null && f.Filament.CreatedById == userId ? f.Filament.DisplayName : null,
-                    Brand = f.Filament != null && f.Filament.CreatedById == userId ? f.Filament.Brand : null,
-                    MaterialType = f.Filament != null && f.Filament.CreatedById == userId ? f.Filament.MaterialType : null,
-                    ColorHex = f.Filament != null && f.Filament.CreatedById == userId ? f.Filament.ColorHex : null,
+                    Name = f.Filament != null && f.Filament.WorkspaceId == workspaceId ? f.Filament.DisplayName : null,
+                    Brand = f.Filament != null && f.Filament.WorkspaceId == workspaceId ? f.Filament.Brand : null,
+                    MaterialType = f.Filament != null && f.Filament.WorkspaceId == workspaceId ? f.Filament.MaterialType : null,
+                    ColorHex = f.Filament != null && f.Filament.WorkspaceId == workspaceId ? f.Filament.ColorHex : null,
                     f.Slot,
                     f.AmountMg,
                     f.EstimatedAmountMg,
