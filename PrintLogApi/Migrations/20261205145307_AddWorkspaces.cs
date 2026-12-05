@@ -5,7 +5,12 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace PrintLogApi.Migrations
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// The workspace schema: the Workspaces and Memberships tables and a nullable WorkspaceId on
+    /// each owned table, with its foreign key. Metadata only, so the schema locks it takes on the
+    /// live tables are short. The WorkspaceId indexes and the backfill are in
+    /// <see cref="BackfillWorkspaces"/>, outside any transaction.
+    /// </summary>
     public partial class AddWorkspaces : Migration
     {
         /// <inheritdoc />
@@ -128,53 +133,6 @@ namespace PrintLogApi.Migrations
                 });
 
             migrationBuilder.CreateIndex(
-                name: "IX_WebhookSubscriptions_WorkspaceId",
-                table: "WebhookSubscriptions",
-                column: "WorkspaceId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_UserApiKeys_WorkspaceId",
-                table: "UserApiKeys",
-                column: "WorkspaceId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_SpoolmanConnections_WorkspaceId",
-                table: "SpoolmanConnections",
-                column: "WorkspaceId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Projects_WorkspaceId",
-                table: "Projects",
-                column: "WorkspaceId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Printers_WorkspaceId",
-                table: "Printers",
-                column: "WorkspaceId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Filaments_WorkspaceId",
-                table: "Filaments",
-                column: "WorkspaceId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Filaments_WorkspaceId_SpoolNumber",
-                table: "Filaments",
-                columns: new[] { "WorkspaceId", "SpoolNumber" },
-                unique: true,
-                filter: "[SpoolNumber] IS NOT NULL AND [WorkspaceId] IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_DeviceGrants_WorkspaceId",
-                table: "DeviceGrants",
-                column: "WorkspaceId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Connections_WorkspaceId",
-                table: "Connections",
-                column: "WorkspaceId");
-
-            migrationBuilder.CreateIndex(
                 name: "IX_Memberships_InvitedById",
                 table: "Memberships",
                 column: "InvitedById");
@@ -267,46 +225,6 @@ namespace PrintLogApi.Migrations
                 column: "WorkspaceId",
                 principalTable: "Workspaces",
                 principalColumn: "Id");
-
-            // Backfill (spec §4.3). One personal workspace per user, paired with its user through
-            // CreatedById, an Owner membership, then every owned row's WorkspaceId. Each statement
-            // only touches what is still missing, so a rerun changes nothing. Sizes in production
-            // (Dec 2026): Users 18k, Filaments 30k, Printers 13k, Projects 335, the rest tiny.
-            // Prints is not touched. UserApiKeys stay null: a null WorkspaceId is a user key.
-            // WorkspaceCatchUpService repeats the same statements after the deploy, for rows the
-            // previous app version writes while this migration runs.
-            migrationBuilder.Sql(@"
-INSERT INTO [Workspaces] ([Kind], [Name], [Slug], [LastSpoolNumber], [IsPublic], [CreatedDate], [CreatedById])
-SELECT 0, LEFT(COALESCE(NULLIF(LTRIM(RTRIM(u.[DisplayName])), N''), N'Personal'), 100), NULL, u.[LastSpoolNumber], 0, SYSUTCDATETIME(), u.[Id]
-FROM [Users] u
-WHERE NOT EXISTS (SELECT 1 FROM [Workspaces] w WHERE w.[Kind] = 0 AND w.[CreatedById] = u.[Id]);
-
-INSERT INTO [Memberships] ([WorkspaceId], [UserId], [Role], [JoinedAt], [NotifyPrinterEvents])
-SELECT w.[Id], w.[CreatedById], 3, SYSUTCDATETIME(), 1
-FROM [Workspaces] w
-WHERE w.[Kind] = 0 AND NOT EXISTS (SELECT 1 FROM [Memberships] m WHERE m.[WorkspaceId] = w.[Id]);
-
-UPDATE p SET [WorkspaceId] = w.[Id] FROM [Printers] p
-JOIN [Workspaces] w ON w.[Kind] = 0 AND w.[CreatedById] = p.[UserId] WHERE p.[WorkspaceId] IS NULL;
-
-UPDATE f SET [WorkspaceId] = w.[Id] FROM [Filaments] f
-JOIN [Workspaces] w ON w.[Kind] = 0 AND w.[CreatedById] = f.[CreatedById] WHERE f.[WorkspaceId] IS NULL;
-
-UPDATE p SET [WorkspaceId] = w.[Id] FROM [Projects] p
-JOIN [Workspaces] w ON w.[Kind] = 0 AND w.[CreatedById] = p.[CreatedById] WHERE p.[WorkspaceId] IS NULL;
-
-UPDATE g SET [WorkspaceId] = w.[Id] FROM [DeviceGrants] g
-JOIN [Workspaces] w ON w.[Kind] = 0 AND w.[CreatedById] = g.[UserId] WHERE g.[WorkspaceId] IS NULL;
-
-UPDATE c SET [WorkspaceId] = w.[Id] FROM [Connections] c
-JOIN [Workspaces] w ON w.[Kind] = 0 AND w.[CreatedById] = c.[UserId] WHERE c.[WorkspaceId] IS NULL;
-
-UPDATE s SET [WorkspaceId] = w.[Id] FROM [SpoolmanConnections] s
-JOIN [Workspaces] w ON w.[Kind] = 0 AND w.[CreatedById] = s.[UserId] WHERE s.[WorkspaceId] IS NULL;
-
-UPDATE h SET [WorkspaceId] = w.[Id] FROM [WebhookSubscriptions] h
-JOIN [Workspaces] w ON w.[Kind] = 0 AND w.[CreatedById] = h.[UserId] WHERE h.[WorkspaceId] IS NULL;
-");
         }
 
         /// <inheritdoc />
@@ -349,42 +267,6 @@ JOIN [Workspaces] w ON w.[Kind] = 0 AND w.[CreatedById] = h.[UserId] WHERE h.[Wo
 
             migrationBuilder.DropTable(
                 name: "Workspaces");
-
-            migrationBuilder.DropIndex(
-                name: "IX_WebhookSubscriptions_WorkspaceId",
-                table: "WebhookSubscriptions");
-
-            migrationBuilder.DropIndex(
-                name: "IX_UserApiKeys_WorkspaceId",
-                table: "UserApiKeys");
-
-            migrationBuilder.DropIndex(
-                name: "IX_SpoolmanConnections_WorkspaceId",
-                table: "SpoolmanConnections");
-
-            migrationBuilder.DropIndex(
-                name: "IX_Projects_WorkspaceId",
-                table: "Projects");
-
-            migrationBuilder.DropIndex(
-                name: "IX_Printers_WorkspaceId",
-                table: "Printers");
-
-            migrationBuilder.DropIndex(
-                name: "IX_Filaments_WorkspaceId",
-                table: "Filaments");
-
-            migrationBuilder.DropIndex(
-                name: "IX_Filaments_WorkspaceId_SpoolNumber",
-                table: "Filaments");
-
-            migrationBuilder.DropIndex(
-                name: "IX_DeviceGrants_WorkspaceId",
-                table: "DeviceGrants");
-
-            migrationBuilder.DropIndex(
-                name: "IX_Connections_WorkspaceId",
-                table: "Connections");
 
             migrationBuilder.DropColumn(
                 name: "WorkspaceId",
