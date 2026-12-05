@@ -32,23 +32,6 @@ public class PrinterService(
     private static readonly TimeSpan SasCacheMaxAge = TimeSpan.FromHours(5);
 
     /// <summary>
-    /// The per-tier image cap. There is no IsProAsync helper anywhere in this codebase; the
-    /// established test is this direct query, and wrapping it in a new service method would
-    /// only create a second definition of "is Pro."
-    /// </summary>
-    public async Task<int> GetMaxImagesPerPrinter(long userId)
-    {
-        var subscription = await context.Subscriptions
-            .Where(s => s.UserId == userId)
-            .AsNoTracking()
-            .SingleOrDefaultAsync();
-
-        return subscription?.Status == SubscriptionStatus.Active
-            ? SubscriptionLimits.ProMaxImages
-            : SubscriptionLimits.FreeMaxImages;
-    }
-
-    /// <summary>
     /// Signs the full image set for one printer detail response. Explicit and
     /// post-materialization, never a projection: SAS signing cannot run inside ProjectTo.
     /// </summary>

@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
+using PrintLogApi.Services.PlanLimits;
 
 namespace PrintLogApi.Services;
 
@@ -10,16 +11,20 @@ public class PrinterImageService(
     IBlobStorageService blobStorage,
     IImageProcessingService imageProcessing,
     IMediaStorageQuotaService quota,
-    IPrinterService printerService) : IPrinterImageService
+    IPlanLimits planLimits) : IPrinterImageService
 {
     public async Task<PrinterImage> AddImageAsync(
         long printerId, Stream content, long userId, CancellationToken ct = default)
     {
-        _ = await context.Printers
-                .FirstOrDefaultAsync(p => p.Id == printerId && p.UserId == userId, ct)
+        var printer = await context.Printers
+                .Where(p => p.Id == printerId && p.UserId == userId)
+                .Select(p => new { p.WorkspaceId, p.UserId })
+                .FirstOrDefaultAsync(ct)
             ?? throw new DoesNotExistException();
 
-        var maxImages = await printerService.GetMaxImagesPerPrinter(userId);
+        // The printer's workspace decides both the cap and the quota (spec section 8).
+        var maxImages = PlanLimitValues.For(await planLimits.ForResourceAsync(printer.WorkspaceId, printer.UserId, ct)).MaxImages;
+        var workspaceId = await quota.WorkspaceOfAsync(printer.WorkspaceId, printer.UserId, ct);
 
         // Decode BEFORE touching storage: an invalid upload must not create blobs.
         var processed = await imageProcessing.ProcessAsync(content, ct);
@@ -27,7 +32,7 @@ public class PrinterImageService(
         // Account-wide byte quota. A per-printer cap alone bounds nothing, because nothing
         // caps how many printers a user creates.
         var newBytes = processed.Original.LongLength + (processed.Thumbnail?.LongLength ?? 0);
-        await quota.EnsureCapacityAsync(userId, newBytes, ct);
+        await quota.EnsureCapacityAsync(workspaceId, newBytes, ct);
 
         // SqlServerRetryingExecutionStrategy forbids user-initiated transactions unless they run
         // inside an execution strategy, so the whole tx is the retriable unit. The integration

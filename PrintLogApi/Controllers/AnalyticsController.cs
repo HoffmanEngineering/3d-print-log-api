@@ -6,6 +6,7 @@ using PrintLogApi.Extensions;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services;
 using PrintLogApi.Services.Analytics;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Controllers;
 
@@ -23,7 +24,8 @@ public class AnalyticsController(
     HybridCache cache,
     CachedComputation computation,
     ICacheVersionService cacheVersionService,
-    TimeProvider timeProvider) : ControllerBase
+    TimeProvider timeProvider,
+    IWorkspaceContext workspaceContext) : ControllerBase
 {
     // Correctness comes from the per-user cache version, not from this window. The TTL only
     // stops the cache growing without bound.
@@ -75,7 +77,8 @@ public class AnalyticsController(
         var errors = filter.Validate();
         if (errors.Count > 0) return BadRequest(new { errors });
 
-        var version = cacheVersionService.GetUserCacheVersion(userId.Value);
+        var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
+        var version = cacheVersionService.WorkspaceAndUserVersion(caller.ActiveWorkspaceId, userId.Value);
         var cacheKey = $"{name}:v{version}:{filter.CacheKey(userId.Value)}";
 
         return await cache.GetOrCreateAsync(

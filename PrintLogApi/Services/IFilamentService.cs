@@ -11,12 +11,6 @@ public interface IFilamentService
     Task<Filament> AddFilament(AddFilamentDto filament, long userId);
 
     /// <summary>
-    /// Subscription-tier cap on images per filament, mirroring
-    /// <see cref="IPrintService.GetMaxImagesPerPrint"/>.
-    /// </summary>
-    Task<int> GetMaxImagesPerFilament(long userId);
-
-    /// <summary>
     /// Signs the default-image thumbnail URL on a materialized page of summaries.
     /// Explicit and post-materialization on purpose: signing must never be an AutoMapper
     /// member mapping, because <see cref="FilamentSummaryDto"/> also nests inside the

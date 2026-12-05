@@ -5,6 +5,7 @@ using PrintLogApi.Extensions;
 using PrintLogApi.Models.DTOs.Sync;
 using PrintLogApi.Services;
 using PrintLogApi.Services.Sync;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Controllers;
 
@@ -20,7 +21,8 @@ namespace PrintLogApi.Controllers;
 public class SyncController(
     ICacheVersionService cacheVersionService,
     ISyncSnapshotService snapshotService,
-    TimeProvider clock) : ControllerBase
+    TimeProvider clock,
+    IWorkspaceContext workspaceContext) : ControllerBase
 {
     /// <summary>
     /// Check whether anything changed, without reading any data.
@@ -39,7 +41,7 @@ public class SyncController(
     [ProducesResponseType(typeof(SyncVersionResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public ActionResult<SyncVersionResponse> GetVersion()
+    public async Task<ActionResult<SyncVersionResponse>> GetVersion()
     {
         var userId = User.GetUserId();
         if (!userId.HasValue)
@@ -47,7 +49,9 @@ public class SyncController(
             return Unauthorized();
         }
 
-        var version = SyncValidators.Version(userId.Value, cacheVersionService.GetUserCacheVersion(userId.Value));
+        // The same version the snapshot is built and tagged under (SyncSnapshotService.GetAsync).
+        var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
+        var version = SyncValidators.Version(userId.Value, cacheVersionService.WorkspaceAndUserVersion(caller.ActiveWorkspaceId, userId.Value));
         var etag = WeakTag(version);
         StampValidators(etag);
         if (SyncValidators.IfNoneMatchMatches(Request.GetTypedHeaders(), etag))
@@ -99,8 +103,9 @@ public class SyncController(
 
         // The clock is read once, here, and threaded down (AGENTS.md, "The clock").
         var now = clock.GetUtcNow();
+        var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
         var result = await snapshotService.GetAsync(
-            userId.Value, zone, now,
+            userId.Value, caller.ActiveWorkspaceId, zone, now,
             etag => SyncValidators.IfNoneMatchMatches(Request.GetTypedHeaders(), WeakTag(etag)),
             HttpContext.RequestAborted);
         StampValidators(WeakTag(result.ETag));

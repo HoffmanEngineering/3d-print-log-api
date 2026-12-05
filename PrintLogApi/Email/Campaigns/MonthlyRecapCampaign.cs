@@ -7,6 +7,7 @@ using PrintLogApi.Email.Templates;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
+using PrintLogApi.Services.PlanLimits;
 using PrintLogApi.YearRecaps;
 
 namespace PrintLogApi.Email.Campaigns;
@@ -245,7 +246,7 @@ public sealed class MonthlyRecapCampaign(
                 a.Definition.Thresholds.Count == 1 ? null : AchievementCatalog.TierNames[a.Tier - 1],
                 assets.Badge(BadgeImage.FileName(a.Definition, a.Tier))))
             .ToList();
-        var isPro = await db.Subscriptions.AnyAsync(s => s.UserId == row.UserId && s.Status == SubscriptionStatus.Active, ct);
+        var isPro = await PlanLimits.ForUserAsync(db, row.UserId, ct) == PlanTier.Pro;
 
         string Link(string path) => links.Web(path, CampaignName, row.PeriodKey);
         var highlights = current.Highlights;

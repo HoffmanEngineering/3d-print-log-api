@@ -13,7 +13,7 @@ namespace PrintLogApi.Services.Spoolman;
 public interface ISpoolmanInventoryService
 {
     /// <summary>The user's Spoolman view: every filament-category spool, archived ones included, and its vendors.</summary>
-    Task<SpoolmanInventory> GetInventoryAsync(long userId, CancellationToken ct);
+    Task<SpoolmanInventory> GetInventoryAsync(long userId, long workspaceId, CancellationToken ct);
 }
 
 /// <summary>
@@ -49,9 +49,9 @@ public sealed class SpoolmanInventoryService(
     /// <summary>Used only when a spool records no diameter; Spoolman requires one.</summary>
     public const double FallbackDiameter = 1.75;
 
-    public async Task<SpoolmanInventory> GetInventoryAsync(long userId, CancellationToken ct)
+    public async Task<SpoolmanInventory> GetInventoryAsync(long userId, long workspaceId, CancellationToken ct)
     {
-        var key = $"spoolman_inventory:{userId}:{cacheVersion.GetUserCacheVersion(userId)}";
+        var key = $"spoolman_inventory:{userId}:{cacheVersion.WorkspaceAndUserVersion(workspaceId, userId)}";
 
         // CachedComputation's scope and HybridCache's token: see CachedComputation.
         return await cache.GetOrCreateAsync(

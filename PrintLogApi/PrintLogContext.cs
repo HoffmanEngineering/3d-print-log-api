@@ -101,6 +101,10 @@ public class PrintLogContext : DbContext
 
     public DbSet<PrintGoal> PrintGoals { get; set; } = null!;
 
+    public DbSet<Workspace> Workspaces { get; set; } = null!;
+
+    public DbSet<Membership> Memberships { get; set; } = null!;
+
     public static int fnNaturalSort(string sortKey)
         => throw new NotSupportedException();
 
@@ -1211,6 +1215,8 @@ public class PrintLogContext : DbContext
             .HasDatabaseName("IX_Subscriptions_StripeSubscriptionId");
 
         // Non-null for the current declaration: fnNaturalSort(string) exists on this type.
+        global::PrintLogApi.Workspaces.WorkspaceModelConfiguration.Configure(modelBuilder);
+
         // nameof survives a rename, but not a signature change — altering the parameter list
         // would still compile and return null here, so keep the two in step.
         modelBuilder.HasDbFunction(typeof(PrintLogContext).GetMethod(nameof(fnNaturalSort), new[] { typeof(string) })!)
@@ -1241,8 +1247,11 @@ public class PrintLogContext : DbContext
         return base.SaveChanges();
     }
 
+    // Only the overloads taking acceptAllChangesOnSuccess assign workspaces: the parameterless
+    // ones call them, and the assignment needs a query.
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
+        global::PrintLogApi.Workspaces.WorkspaceAssignment.AssignMissing(this);
         UpdateTimestamps();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
@@ -1306,10 +1315,11 @@ public class PrintLogContext : DbContext
         return base.SaveChangesAsync(cancellationToken);
     }
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
+        await global::PrintLogApi.Workspaces.WorkspaceAssignment.AssignMissingAsync(this, cancellationToken);
         UpdateTimestamps();
 
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }

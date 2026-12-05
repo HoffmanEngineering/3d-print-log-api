@@ -477,11 +477,16 @@ namespace PrintLogApi.Migrations
                     b.Property<long>("UserId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("WorkspaceId")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BridgeId");
 
                     b.HasIndex("PrinterId");
+
+                    b.HasIndex("WorkspaceId");
 
                     b.HasIndex("UserId", "InstanceId")
                         .IsUnique();
@@ -592,12 +597,17 @@ namespace PrintLogApi.Migrations
                     b.Property<long>("UserId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("WorkspaceId")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PreviousTokenHash");
 
                     b.HasIndex("TokenHash")
                         .IsUnique();
+
+                    b.HasIndex("WorkspaceId");
 
                     b.HasIndex("UserId", "DeviceId")
                         .IsUnique();
@@ -948,6 +958,9 @@ namespace PrintLogApi.Migrations
                     b.Property<DateTime>("UpdatedDate")
                         .HasColumnType("datetime2");
 
+                    b.Property<long?>("WorkspaceId")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CatalogEntryId");
@@ -964,9 +977,16 @@ namespace PrintLogApi.Migrations
 
                     b.HasIndex("UpdatedById");
 
+                    b.HasIndex("WorkspaceId");
+
                     b.HasIndex("CreatedById", "SpoolNumber")
                         .IsUnique()
                         .HasFilter("[SpoolNumber] IS NOT NULL");
+
+                    b.HasIndex("WorkspaceId", "SpoolNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Filaments_WorkspaceId_SpoolNumber")
+                        .HasFilter("[SpoolNumber] IS NOT NULL AND [WorkspaceId] IS NOT NULL");
 
                     b.ToTable("Filaments");
                 });
@@ -1562,6 +1582,46 @@ namespace PrintLogApi.Migrations
                     b.ToTable("McpIdempotencyRecords");
                 });
 
+            modelBuilder.Entity("PrintLogApi.Models.Membership", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("InvitedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("JoinedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("NotifyPrinterEvents")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("int");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("WorkspaceId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvitedById");
+
+                    b.HasIndex("UserId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("UserId"), new[] { "WorkspaceId", "Role" });
+
+                    b.HasIndex("WorkspaceId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("Memberships");
+                });
+
             modelBuilder.Entity("PrintLogApi.Models.Notification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2127,6 +2187,9 @@ namespace PrintLogApi.Migrations
                     b.Property<double?>("WattageW")
                         .HasColumnType("float");
 
+                    b.Property<long?>("WorkspaceId")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CatalogModelId");
@@ -2137,6 +2200,8 @@ namespace PrintLogApi.Migrations
                         .HasDatabaseName("IX_Printers_Id_Covering");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Id"), new[] { "UserId", "Make", "Model", "Description", "NozzleDiameter", "FilamentDiameter", "IsActive", "Name", "CategoryNickname", "BeamDiameter", "BedDepthMm", "BedHeightMm", "BedWidthMm", "HasHeatedBed", "HasHeatedChamber", "ScreenResolutionXPixels", "ScreenResolutionYPixels" });
+
+                    b.HasIndex("WorkspaceId");
 
                     b.HasIndex("UserId", "IsActive")
                         .HasDatabaseName("IX_Printers_UserId_IsActive");
@@ -2637,9 +2702,14 @@ namespace PrintLogApi.Migrations
                     b.Property<int>("ViewStatus")
                         .HasColumnType("int");
 
+                    b.Property<long?>("WorkspaceId")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
                     b.HasIndex("UpdatedById");
+
+                    b.HasIndex("WorkspaceId");
 
                     b.HasIndex("CreatedById", "CreatedDate")
                         .HasDatabaseName("IX_Projects_CreatedById_CreatedDate");
@@ -2771,6 +2841,9 @@ namespace PrintLogApi.Migrations
                     b.Property<long>("UserId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("WorkspaceId")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PrinterId")
@@ -2779,6 +2852,8 @@ namespace PrintLogApi.Migrations
 
                     b.HasIndex("SecretHash")
                         .IsUnique();
+
+                    b.HasIndex("WorkspaceId");
 
                     b.HasIndex("UserId", "CreatedDate");
 
@@ -3127,6 +3202,9 @@ namespace PrintLogApi.Migrations
                     b.Property<long>("UserId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("WorkspaceId")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedById");
@@ -3134,6 +3212,8 @@ namespace PrintLogApi.Migrations
                     b.HasIndex("UpdatedById");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("WorkspaceId");
 
                     b.ToTable("UserApiKeys");
                 });
@@ -3425,11 +3505,86 @@ namespace PrintLogApi.Migrations
                     b.Property<long>("UserId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("WorkspaceId")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId");
 
                     b.HasIndex("UserId", "CreatedDate");
 
                     b.ToTable("WebhookSubscriptions");
+                });
+
+            modelBuilder.Entity("PrintLogApi.Models.Workspace", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset?>("CompedUntil")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<long>("CreatedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<bool>("IsPublic")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LastSpoolNumber")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Slug")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<long?>("SponsorUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Website")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedById")
+                        .IsUnique()
+                        .HasFilter("[Kind] = 0");
+
+                    b.HasIndex("Slug")
+                        .IsUnique()
+                        .HasFilter("[Slug] IS NOT NULL");
+
+                    b.HasIndex("SponsorUserId")
+                        .IsUnique()
+                        .HasFilter("[SponsorUserId] IS NOT NULL");
+
+                    b.ToTable("Workspaces");
                 });
 
             modelBuilder.Entity("PrintLogApi.Models.YearRecap", b =>
@@ -3617,11 +3772,18 @@ namespace PrintLogApi.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("PrintLogApi.Models.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("Bridge");
 
                     b.Navigation("Printer");
 
                     b.Navigation("User");
+
+                    b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("PrintLogApi.Models.CuraSetting", b =>
@@ -3642,7 +3804,14 @@ namespace PrintLogApi.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("PrintLogApi.Models.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("User");
+
+                    b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("PrintLogApi.Models.DeviceToken", b =>
@@ -3711,6 +3880,11 @@ namespace PrintLogApi.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("PrintLogApi.Models.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("CatalogEntry");
 
                     b.Navigation("CreatedBy");
@@ -3718,6 +3892,8 @@ namespace PrintLogApi.Migrations
                     b.Navigation("MaterialCategory");
 
                     b.Navigation("UpdatedBy");
+
+                    b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("PrintLogApi.Models.FilamentAdjustment", b =>
@@ -3853,6 +4029,32 @@ namespace PrintLogApi.Migrations
                         .HasForeignKey("MaterialCategoryNickname");
 
                     b.Navigation("MaterialCategory");
+                });
+
+            modelBuilder.Entity("PrintLogApi.Models.Membership", b =>
+                {
+                    b.HasOne("PrintLogApi.Models.User", "InvitedBy")
+                        .WithMany()
+                        .HasForeignKey("InvitedById")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("PrintLogApi.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("PrintLogApi.Models.Workspace", "Workspace")
+                        .WithMany("Memberships")
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("InvitedBy");
+
+                    b.Navigation("User");
+
+                    b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("PrintLogApi.Models.Notification", b =>
@@ -4087,11 +4289,18 @@ namespace PrintLogApi.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("PrintLogApi.Models.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("CatalogModel");
 
                     b.Navigation("Category");
 
                     b.Navigation("User");
+
+                    b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("PrintLogApi.Models.PrinterCategory", b =>
@@ -4205,9 +4414,16 @@ namespace PrintLogApi.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("PrintLogApi.Models.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("CreatedBy");
 
                     b.Navigation("UpdatedBy");
+
+                    b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("PrintLogApi.Models.ProjectImage", b =>
@@ -4271,9 +4487,16 @@ namespace PrintLogApi.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("PrintLogApi.Models.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("Printer");
 
                     b.Navigation("User");
+
+                    b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("PrintLogApi.Models.SpoolmanFairUseAlert", b =>
@@ -4367,11 +4590,18 @@ namespace PrintLogApi.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("PrintLogApi.Models.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("CreatedBy");
 
                     b.Navigation("UpdatedBy");
 
                     b.Navigation("User");
+
+                    b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("PrintLogApi.Models.UserSetting", b =>
@@ -4415,7 +4645,32 @@ namespace PrintLogApi.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("PrintLogApi.Models.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("User");
+
+                    b.Navigation("Workspace");
+                });
+
+            modelBuilder.Entity("PrintLogApi.Models.Workspace", b =>
+                {
+                    b.HasOne("PrintLogApi.Models.User", "CreatedBy")
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("PrintLogApi.Models.User", "SponsorUser")
+                        .WithMany()
+                        .HasForeignKey("SponsorUserId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("CreatedBy");
+
+                    b.Navigation("SponsorUser");
                 });
 
             modelBuilder.Entity("PrintLogApi.Models.YearRecap", b =>
@@ -4478,6 +4733,11 @@ namespace PrintLogApi.Migrations
             modelBuilder.Entity("PrintLogApi.Models.User", b =>
                 {
                     b.Navigation("printers");
+                });
+
+            modelBuilder.Entity("PrintLogApi.Models.Workspace", b =>
+                {
+                    b.Navigation("Memberships");
                 });
 #pragma warning restore 612, 618
         }
