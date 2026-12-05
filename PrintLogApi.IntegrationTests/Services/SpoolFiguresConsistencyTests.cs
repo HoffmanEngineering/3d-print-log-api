@@ -9,6 +9,7 @@ using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Services;
 using PrintLogApi.Services.Analytics;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Services;
 
@@ -93,7 +94,7 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
             var material = await filaments.GetOwnMaterialDetailForMcp(user.Id, spool.Id, Ct);
             Assert.Equal(remainingMg / 1000.0, material.RemainingGrams!.Value, 3);
 
-            var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(user.Id, printerId, Ct);
+            var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(TestCallers.For(scope.ServiceProvider, user.Id), printerId, Ct);
             Assert.Equal(remainingMg / 1000.0, mcpPrinter.LoadedFilaments.Single().RemainingGrams!.Value, 3);
 
             // Analytics: the Materials tab's top spools.
@@ -159,7 +160,7 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
             var found = await filaments.FindMaterialForMcp(user.Id, "PLA", null, 1, Ct);
             Assert.Empty(found.Groups);
 
-            var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(user.Id, printerId, Ct);
+            var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(TestCallers.For(scope.ServiceProvider, user.Id), printerId, Ct);
             Assert.Null(mcpPrinter.LoadedFilaments.Single().RemainingGrams);
 
             // Analytics: the Materials tab's top spools.
@@ -231,7 +232,7 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
             var inventory = await filaments.GetMaterialInventoryForMcp(user.Id, 1, 25, null, null, true, Ct);
             Assert.Equal(remainingMg / 1000.0, inventory.Items.Single().RemainingGrams!.Value, 3);
 
-            var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(user.Id, printerId, Ct);
+            var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(TestCallers.For(scope.ServiceProvider, user.Id), printerId, Ct);
             Assert.Equal(remainingMg / 1000.0, mcpPrinter.LoadedFilaments.Single().RemainingGrams!.Value, 3);
 
             var materials = await scope.ServiceProvider.GetRequiredService<IMaterialAnalyticsService>()

@@ -3,6 +3,7 @@ using PrintLogApi.Mcp;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Mcp;
 
@@ -48,7 +49,7 @@ public class UpdatePrinterServiceTests : IClassFixture<McpDataWebApplicationFact
 
     private static Task<PrinterDetailResult> Update(
         IServiceScope s, long id, PrinterAttributesInput input, ISet<string>? clear = null) =>
-        Svc(s).UpdatePrinterForMcp(IntegrationTestSeeder.TestUserId, id, input, clear, CancellationToken.None);
+        Svc(s).UpdatePrinterForMcp(TestCallers.For(s.ServiceProvider, IntegrationTestSeeder.TestUserId), id, input, clear, CancellationToken.None);
 
     [Fact]
     public async Task Update_ForeignPrinter_IsNotFound()

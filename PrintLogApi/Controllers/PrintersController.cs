@@ -35,13 +35,14 @@ public class PrintersController(
     CachedComputation computation,
     ICacheVersionService cacheVersionService,
     TimeProvider timeProvider,
-    IWorkspaceContext workspaceContext) : ControllerBase
+    IWorkspaceContext workspaceContext,
+    IWorkspaceAccess workspaceAccess) : ControllerBase
 {
     private const string DEFAULT_PRINTER_CATEGORY_NICKNAME = PrinterService.DefaultPrinterCategoryNickname;
     private const string PRINTER_SUMMARY_CACHE_PREFIX = "printer_summary_";
 
     /// <summary>
-    /// List the current user's printers.
+    /// List the printers in the current workspace.
     /// </summary>
     /// <remarks>
     /// Inactive printers are left out unless `includeInactive=true`. Use a printer's `id` as the
@@ -64,12 +65,12 @@ public class PrintersController(
             return Unauthorized();
         }
 
-        // Refuses a workspace the caller is not a member of (404). The list itself moves to the
-        // active workspace in the printer conversion.
+        // Refuses a workspace the caller is not a member of (404).
         var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
+        var workspaceId = caller.ActiveWorkspaceId;
 
-        var version = cacheVersionService.WorkspaceAndUserVersion(caller.ActiveWorkspaceId, userId.Value);
-        var cacheKey = GeneratePrinterCacheKey(userId.Value, version, pagingRequest, searchText, includeInactive);
+        var version = cacheVersionService.WorkspaceAndUserVersion(workspaceId, userId.Value);
+        var cacheKey = GeneratePrinterCacheKey(userId.Value, workspaceId, version, pagingRequest, searchText, includeInactive);
 
         // Stampede protection: concurrent misses on one key run the query once between them.
         // See the equivalent block in PrintsController.GetPrintSummary — including why the
@@ -124,7 +125,7 @@ public class PrintersController(
         {
             var printers = db.Printers
                 .AsNoTracking()
-                .Where(p => p.UserId == userId);
+                .InWorkspace(workspaceId);
 
             if (!includeInactive)
             {
@@ -195,13 +196,12 @@ public class PrintersController(
             return NotFound();
         }
 
-        var userId = User.GetUserId();
-        if (!userId.HasValue)
+        if (await CallerAsync() is not { } caller)
         {
             return Unauthorized();
         }
 
-        if (printer.UserId != userId)
+        if (!workspaceAccess.Can(caller, printer.WorkspaceId, WorkspaceAction.Read))
         {
             return Forbid();
         }
@@ -261,7 +261,7 @@ public class PrintersController(
             return NotFound();
         }
 
-        if (existingPrinter.UserId != userId)
+        if (!workspaceAccess.Can((await CallerAsync())!, existingPrinter.WorkspaceId, WorkspaceAction.ManagePrinters))
         {
             return Forbid();
         }
@@ -325,13 +325,13 @@ public class PrintersController(
 
         telemetry.TrackEvent("PrinterEdit");
 
-        cacheVersionService.InvalidateUserCache(userId.Value);
+        cacheVersionService.InvalidateResourceCaches(userId.Value, existingPrinter.WorkspaceId);
 
         return Ok(mapper.Map<PrinterDetailDto>(existingPrinter));
     }
 
     /// <summary>
-    /// Create a new printer for the current user.
+    /// Create a new printer in the current workspace.
     /// </summary>
     /// <param name="printer">The printer details to create</param>
     /// <response code="201">Returned with the newly creeated printer details.</response>
@@ -352,6 +352,12 @@ public class PrintersController(
         if (!userId.HasValue)
         {
             return Unauthorized();
+        }
+
+        var caller = (await CallerAsync())!;
+        if (!workspaceAccess.Can(caller, caller.ActiveWorkspaceId, WorkspaceAction.ManagePrinters))
+        {
+            return Forbid();
         }
 
         var (catalogProblem, catalogModel) = await ValidateCatalogModelAsync(printer, currentCatalogModelId: null);
@@ -386,6 +392,7 @@ public class PrintersController(
         newPrinter.CategoryNickname = printerType.Nickname;
 
         newPrinter.UserId = userId.Value;
+        newPrinter.WorkspaceId = caller.ActiveWorkspaceId;
 
         // The same rule and answer as PutPrinter: only the caller's own spools can be loaded.
         var requestedFilamentIds = (printer.LoadedFilaments ?? [])
@@ -407,7 +414,7 @@ public class PrintersController(
 
         telemetry.TrackEvent("PrinterAdded");
 
-        cacheVersionService.InvalidateUserCache(userId.Value);
+        cacheVersionService.InvalidateResourceCaches(userId.Value, newPrinter.WorkspaceId);
 
         return CreatedAtAction("GetPrinter", new { id = newPrinter.Id }, mapper.Map<PrinterDetailDto>(newPrinter));
     }
@@ -489,13 +496,12 @@ public class PrintersController(
             return NotFound();
         }
 
-        var userId = User.GetUserId();
-        if (!userId.HasValue)
+        if (await CallerAsync() is not { } caller)
         {
             return Unauthorized();
         }
 
-        if (printer.UserId != userId)
+        if (!workspaceAccess.Can(caller, printer.WorkspaceId, WorkspaceAction.Read))
         {
             return Forbid();
         }
@@ -543,7 +549,7 @@ public class PrintersController(
             return NotFound();
         }
 
-        if (printer.UserId != userId)
+        if (!workspaceAccess.Can((await CallerAsync())!, printer.WorkspaceId, WorkspaceAction.UseSpool))
         {
             return Forbid();
         }
@@ -565,7 +571,7 @@ public class PrintersController(
         await context.SaveChangesAsync();
 
         telemetry.TrackEvent("PrinterSlotLoaded");
-        cacheVersionService.InvalidateUserCache(userId.Value);
+        cacheVersionService.InvalidateResourceCaches(userId.Value, printer.WorkspaceId);
 
         // The tracked printer still holds the rows just unloaded; read the result fresh.
         context.ChangeTracker.Clear();
@@ -604,7 +610,7 @@ public class PrintersController(
             return NotFound();
         }
 
-        if (printer.UserId != userId)
+        if (!workspaceAccess.Can((await CallerAsync())!, printer.WorkspaceId, WorkspaceAction.UseSpool))
         {
             return Forbid();
         }
@@ -613,7 +619,7 @@ public class PrintersController(
         await context.SaveChangesAsync();
 
         telemetry.TrackEvent("PrinterSlotUnloaded");
-        cacheVersionService.InvalidateUserCache(userId.Value);
+        cacheVersionService.InvalidateResourceCaches(userId.Value, printer.WorkspaceId);
 
         return NoContent();
     }
@@ -639,7 +645,7 @@ public class PrintersController(
             return NotFound();
         }
 
-        if (existingPrinter.UserId != userId)
+        if (!workspaceAccess.Can((await CallerAsync())!, existingPrinter.WorkspaceId, WorkspaceAction.UseSpool))
         {
             return Forbid();
         }
@@ -665,7 +671,7 @@ public class PrintersController(
 
         telemetry.TrackEvent("PrinterFilamentUnloaded");
 
-        cacheVersionService.InvalidateUserCache(userId.Value);
+        cacheVersionService.InvalidateResourceCaches(userId.Value, existingPrinter.WorkspaceId);
 
         return Ok();
     }
@@ -698,7 +704,7 @@ public class PrintersController(
             return NotFound();
         }
 
-        if (existingPrinter.UserId != userId)
+        if (!workspaceAccess.Can((await CallerAsync())!, existingPrinter.WorkspaceId, WorkspaceAction.ManagePrinters))
         {
             return Forbid();
         }
@@ -712,10 +718,13 @@ public class PrintersController(
             return BadRequest("This Printer is used in a Print and cannot be deleted. Try editing the Printer and marking it as Inactive instead.");
         }
 
-        cacheVersionService.InvalidateUserCache(userId.Value);
+        cacheVersionService.InvalidateResourceCaches(userId.Value, existingPrinter.WorkspaceId);
 
         return NoContent();
     }
+
+    /// <summary>The caller in the request's workspace; null without a signed-in user.</summary>
+    private Task<WorkspaceCaller?> CallerAsync() => workspaceContext.GetCallerAsync(HttpContext.RequestAborted);
 
     private bool PrinterExists(long id)
     {
@@ -725,11 +734,11 @@ public class PrintersController(
     /// <summary>
     /// Generates a unique cache key for printer summary queries based on user and query parameters.
     /// </summary>
-    private string GeneratePrinterCacheKey(long userId, string version,
+    private string GeneratePrinterCacheKey(long userId, long workspaceId, string version,
                                            PagedRequest pagingRequest, string? searchText,
                                            bool includeInactive)
     {
-        return $"{PRINTER_SUMMARY_CACHE_PREFIX}{userId}_v{version}_" +
+        return $"{PRINTER_SUMMARY_CACHE_PREFIX}{userId}_w{workspaceId}_v{version}_" +
                $"p{pagingRequest.PageNumber}_s{pagingRequest.PageSize}_" +
                $"q{searchText ?? "none"}_" +
                $"ia{includeInactive}";
@@ -795,7 +804,7 @@ public class PrintersController(
     }
 
     /// <summary>
-    /// Signed default-image thumbnails for every printer the caller owns.
+    /// Signed default-image thumbnails for every printer in the current workspace.
     /// </summary>
     /// <remarks>
     /// Deliberately has no anonymous variant. Surfaces that merely mention a printer read
@@ -807,16 +816,16 @@ public class PrintersController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<IList<PrinterThumbnailDto>>> GetPrinterThumbnails()
     {
-        var userId = User.GetUserId();
-        if (!userId.HasValue) return Unauthorized();
+        if (await CallerAsync() is not { } caller) return Unauthorized();
+        var workspaceId = caller.ActiveWorkspaceId;
 
-        // Ownership is Printer.UserId. A predicate on PrinterImage.CreatedById compiles and
-        // reads plausibly; because this endpoint returns a whole-user map rather than taking
-        // a printer id, that mistake would leak every default printer image in the database
-        // while still passing every happy-path test.
+        // Scoped through the printer's workspace. A predicate on PrinterImage.CreatedById
+        // compiles and reads plausibly; because this endpoint returns a whole-workspace map
+        // rather than taking a printer id, that mistake would leak every default printer image
+        // in the database while still passing every happy-path test.
         var candidates = await context.PrinterImages
             .AsNoTracking()
-            .Where(pi => pi.Printer.UserId == userId.Value)
+            .Where(pi => pi.Printer.WorkspaceId == workspaceId)
             .Select(pi => new
             {
                 pi.PrinterId,
@@ -889,7 +898,7 @@ public class PrintersController(
         {
             await using var stream = file.OpenReadStream();
             var image = await printerImageService.AddImageAsync(
-                id, stream, userId.Value, HttpContext.RequestAborted);
+                id, stream, (await CallerAsync())!, HttpContext.RequestAborted);
 
             var dto = await printerService.HydrateImageDtoAsync(image, HttpContext.RequestAborted);
 
@@ -897,7 +906,7 @@ public class PrintersController(
 
             // The printer summary is cached and now carries a default-image path, so the
             // list would keep showing the old photo until the entry expired.
-            cacheVersionService.InvalidateUserCache(userId.Value);
+            await InvalidatePrinterCachesAsync(userId.Value, id);
 
             return CreatedAtAction(nameof(GetPrinterImage), new { id, imageId = image.Id }, dto);
         }
@@ -907,6 +916,7 @@ public class PrintersController(
         catch (BadRequestException ex) { return BadRequest(ex.Message); }
         catch (ArgumentException ex) { return BadRequest(ex.Message); }
         catch (DoesNotExistException) { return NotFound(); }
+        catch (ForbiddenException) { return Forbid(); }
     }
 
     /// <summary>
@@ -922,10 +932,10 @@ public class PrintersController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetPrinterImage(long id, int imageId)
     {
-        var userId = User.GetUserId();
-        if (!userId.HasValue) return Unauthorized();
+        if (await CallerAsync() is not { } caller) return Unauthorized();
+        var workspaceIds = caller.WorkspaceIds;
 
-        // Ownership is part of the predicate, so a foreign image is indistinguishable from a
+        // Membership is part of the predicate, so a foreign image is indistinguishable from a
         // missing one. This endpoint must not be an existence oracle. Note the deliberate
         // difference from GetPrinter above, which answers 403: the image routes are new and
         // start out non-disclosing rather than inheriting that older behavior.
@@ -934,7 +944,8 @@ public class PrintersController(
             .Include(pi => pi.File)
             .FirstOrDefaultAsync(pi => pi.PrinterId == id
                                     && pi.Id == imageId
-                                    && pi.Printer.UserId == userId.Value,
+                                    && pi.Printer.WorkspaceId != null
+                                    && workspaceIds.Contains(pi.Printer.WorkspaceId.Value),
                                  HttpContext.RequestAborted);
         if (image?.File?.Path is null) return NotFound();
 
@@ -959,11 +970,12 @@ public class PrintersController(
         try
         {
             await printerImageService.DeleteImageAsync(
-                id, imageId, userId.Value, HttpContext.RequestAborted);
-            cacheVersionService.InvalidateUserCache(userId.Value);
+                id, imageId, (await CallerAsync())!, HttpContext.RequestAborted);
+            await InvalidatePrinterCachesAsync(userId.Value, id);
             return NoContent();
         }
         catch (DoesNotExistException) { return NotFound(); }
+        catch (ForbiddenException) { return Forbid(); }
     }
 
     /// <summary>
@@ -981,12 +993,13 @@ public class PrintersController(
         try
         {
             await printerImageService.ReorderImagesAsync(
-                id, orderedImageIds, userId.Value, HttpContext.RequestAborted);
-            cacheVersionService.InvalidateUserCache(userId.Value);
+                id, orderedImageIds, (await CallerAsync())!, HttpContext.RequestAborted);
+            await InvalidatePrinterCachesAsync(userId.Value, id);
             return NoContent();
         }
         catch (ArgumentException ex) { return BadRequest(ex.Message); }
         catch (DoesNotExistException) { return NotFound(); }
+        catch (ForbiddenException) { return Forbid(); }
     }
 
     /// <summary>
@@ -1003,10 +1016,21 @@ public class PrintersController(
         try
         {
             await printerImageService.SetDefaultImageAsync(
-                id, imageId, userId.Value, HttpContext.RequestAborted);
-            cacheVersionService.InvalidateUserCache(userId.Value);
+                id, imageId, (await CallerAsync())!, HttpContext.RequestAborted);
+            await InvalidatePrinterCachesAsync(userId.Value, id);
             return NoContent();
         }
         catch (DoesNotExistException) { return NotFound(); }
+        catch (ForbiddenException) { return Forbid(); }
+    }
+
+    /// <summary>After an image write: the actor's and the printer's workspace's cached reads.</summary>
+    private async Task InvalidatePrinterCachesAsync(long userId, long printerId)
+    {
+        var workspaceId = await context.Printers
+            .Where(p => p.Id == printerId)
+            .Select(p => p.WorkspaceId)
+            .FirstOrDefaultAsync(HttpContext.RequestAborted);
+        cacheVersionService.InvalidateResourceCaches(userId, workspaceId);
     }
 }

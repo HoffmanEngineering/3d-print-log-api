@@ -3,6 +3,7 @@ using PrintLogApi.Models;
 using PrintLogApi.Services;
 using SkiaSharp;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Services;
 
@@ -58,7 +59,7 @@ public class PrinterImageDeletionTests(CustomWebApplicationFactory factory)
 
         var printer = await CreatePrinterAsync(context, userId, ct);
         using var png = MakePng();
-        var image = await imageService.AddImageAsync(printer.Id, png, userId, ct);
+        var image = await imageService.AddImageAsync(printer.Id, png, TestCallers.For(scope.ServiceProvider, userId), ct);
         var fileId = image.FileId;
         var deletesBefore = blobs.DeletedBlobNames.Count;
 
@@ -91,7 +92,7 @@ public class PrinterImageDeletionTests(CustomWebApplicationFactory factory)
 
         var printer = await CreatePrinterAsync(context, user.Id, ct);
         using var png = MakePng();
-        var image = await imageService.AddImageAsync(printer.Id, png, user.Id, ct);
+        var image = await imageService.AddImageAsync(printer.Id, png, TestCallers.For(scope.ServiceProvider, user.Id), ct);
         var fileId = image.FileId;
         var deletesBefore = blobs.DeletedBlobNames.Count;
 

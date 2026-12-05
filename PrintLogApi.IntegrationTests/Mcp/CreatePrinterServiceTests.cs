@@ -3,6 +3,7 @@ using PrintLogApi.Mcp;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Mcp;
 
@@ -20,7 +21,7 @@ public class CreatePrinterServiceTests : IClassFixture<McpDataWebApplicationFact
     };
 
     private static Task<CreatePrinterResult> Create(IServiceScope s, PrinterAttributesInput input, string? key = null) =>
-        Svc(s).CreatePrinterForMcp(IntegrationTestSeeder.TestUserId, input, key, CancellationToken.None);
+        Svc(s).CreatePrinterForMcp(TestCallers.For(s.ServiceProvider, IntegrationTestSeeder.TestUserId), input, key, CancellationToken.None);
 
     [Fact]
     public async Task Create_RoundTripsEverySettableField()
@@ -212,8 +213,8 @@ public class CreatePrinterServiceTests : IClassFixture<McpDataWebApplicationFact
         // The real service, with only the clock swapped.
         var service = ActivatorUtilities.CreateInstance<PrinterService>(scope.ServiceProvider, (TimeProvider)clock);
 
-        var plain = await service.CreatePrinterForMcp(IntegrationTestSeeder.TestUserId, Basic("Clock Plain"), null, CancellationToken.None);
-        var linked = await service.CreatePrinterForMcp(IntegrationTestSeeder.TestUserId, Basic("Clock Linked") with { CatalogModelId = id }, null, CancellationToken.None);
+        var plain = await service.CreatePrinterForMcp(TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), Basic("Clock Plain"), null, CancellationToken.None);
+        var linked = await service.CreatePrinterForMcp(TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), Basic("Clock Linked") with { CatalogModelId = id }, null, CancellationToken.None);
 
         var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
         foreach (var printerId in new[] { plain.Printer.Id, linked.Printer.Id })

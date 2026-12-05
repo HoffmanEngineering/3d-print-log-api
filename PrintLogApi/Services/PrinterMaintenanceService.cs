@@ -6,6 +6,7 @@ using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.PrinterMaintenance;
 using PrintLogApi.Models.SortEnums;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
@@ -13,25 +14,47 @@ public class PrinterMaintenanceService(
     PrintLogContext context,
     IMapper mapper,
     TelemetryClient telemetry,
-    ICacheVersionService cacheVersionService) : IPrinterMaintenanceService
+    ICacheVersionService cacheVersionService,
+    IWorkspaceAccess workspaceAccess) : IPrinterMaintenanceService
 {
     /// <summary>
     /// Maintenance feeds /api/analytics/printers, which caches per-printer maintenance cost
     /// for fifteen minutes. Without this bump, logging a service would leave the tab showing
     /// the old number for up to a quarter of an hour with no way to force a refresh.
     ///
-    /// The owner comes from the PRINTER, never from a caller-supplied id: the write paths
-    /// already prove the caller owns the machine, and re-deriving ownership from the entity
-    /// is what keeps that proof and this invalidation from drifting apart.
+    /// The owner and workspace come from the PRINTER, never from a caller-supplied id: the write
+    /// paths already prove the caller may manage the machine, and re-deriving them from the
+    /// entity is what keeps that proof and this invalidation from drifting apart.
     /// </summary>
     private async Task InvalidateAnalyticsCache(long printerId)
     {
-        var ownerId = await context.Printers
+        var printer = await context.Printers
             .Where(p => p.Id == printerId)
-            .Select(p => (long?)p.UserId)
+            .Select(p => new { p.UserId, p.WorkspaceId })
             .FirstOrDefaultAsync();
 
-        if (ownerId.HasValue) cacheVersionService.InvalidateUserCache(ownerId.Value);
+        if (printer is not null) cacheVersionService.InvalidateResourceCaches(printer.UserId, printer.WorkspaceId);
+    }
+
+    /// <summary>
+    /// The printer a maintenance write names: missing or outside the caller's workspaces is
+    /// <see cref="UserCannotAccessPrinterException"/> (the controller's 404, as before); a member
+    /// whose role cannot manage printers is <see cref="ForbiddenException"/>.
+    /// </summary>
+    private async Task<Printer> RequireManageablePrinterAsync(long printerId, WorkspaceCaller caller)
+    {
+        var printer = await context.Printers.FindAsync(printerId);
+        if (printer is null || !caller.IsMember(printer.WorkspaceId))
+        {
+            throw new UserCannotAccessPrinterException();
+        }
+
+        if (!workspaceAccess.Can(caller, printer.WorkspaceId, WorkspaceAction.ManagePrinters))
+        {
+            throw new ForbiddenException("Your role in this workspace cannot log printer maintenance.");
+        }
+
+        return printer;
     }
 
     public async Task<List<PrinterMaintenance>> GetEntriesByPrinterId(long printerId)
@@ -56,8 +79,8 @@ public class PrinterMaintenanceService(
         return entry;
     }
 
-    public async Task<PagedList<PrinterMaintenanceDto>> GetPrinterMaintenanceByUser(
-        long userId,
+    public async Task<PagedList<PrinterMaintenanceDto>> GetPrinterMaintenanceInWorkspace(
+        long workspaceId,
         SortDirection sortDirection,
         PrinterMaintenanceSortColumn sortColumn,
         int pageNumber,
@@ -70,7 +93,7 @@ public class PrinterMaintenanceService(
         bool? includeNotDone = true)
     {
         var printerMaintenance = context.PrinterMaintenance
-            .Where(f => f.CreatedById == userId);
+            .Where(f => f.Printer.WorkspaceId == workspaceId);
 
 
         var maintenanceBaseQuery = printerMaintenance
@@ -170,21 +193,11 @@ public class PrinterMaintenanceService(
 
     }
 
-    public async Task<PrinterMaintenance> AddEntry(AddPrinterMaintenanceDto dto, long userId)
+    public async Task<PrinterMaintenance> AddEntry(AddPrinterMaintenanceDto dto, WorkspaceCaller caller)
     {
+        var userId = caller.UserId;
         var newEntry = mapper.Map<PrinterMaintenance>(dto);
-
-        var printer = await context.Printers
-            .Where(p => p.Id == newEntry.PrinterId)
-            .FirstOrDefaultAsync();
-        newEntry.Printer = printer ?? throw new UserCannotAccessPrinterException();
-
-        // Check if the user had access to that printer!
-        if (userId != printer.UserId)
-        {
-            //return BadRequest();
-            throw new UserCannotAccessPrinterException();
-        }
+        newEntry.Printer = await RequireManageablePrinterAsync(newEntry.PrinterId, caller);
 
         newEntry.CreatedById = userId;
         newEntry.UpdatedById = userId;
@@ -200,8 +213,9 @@ public class PrinterMaintenanceService(
 
     }
 
-    public async Task<PrinterMaintenance> UpdateEntry(Guid id, PutPrinterMaintenanceDto dto, long userId)
+    public async Task<PrinterMaintenance> UpdateEntry(Guid id, PutPrinterMaintenanceDto dto, WorkspaceCaller caller)
     {
+        var userId = caller.UserId;
         var existingEntry = await GetEntryById(id);
 
         if (existingEntry == null)
@@ -211,17 +225,7 @@ public class PrinterMaintenanceService(
 
         var updatedEntry = mapper.Map<PutPrinterMaintenanceDto, PrinterMaintenance>(dto, existingEntry);
 
-        var printer = await context.Printers.FindAsync(dto.PrinterId);
-        updatedEntry.Printer = printer!;
-
-        // Check if the user had access to that printer!
-        // Null-forgiven: an unknown PrinterId already threw here before nullable analysis was
-        // enabled, and it fails closed either way. Tracked in #57.
-        if (userId != printer!.UserId)
-        {
-            //return BadRequest();
-            throw new UserCannotAccessPrinterException();
-        }
+        updatedEntry.Printer = await RequireManageablePrinterAsync(dto.PrinterId, caller);
 
         updatedEntry.UpdatedById = userId;
 
@@ -252,10 +256,10 @@ public class PrinterMaintenanceService(
     }
 
 
-    public async Task<string[]> GetMaintenanceCategories(long userId)
+    public async Task<string[]> GetMaintenanceCategories(long workspaceId)
     {
         return await context.PrinterMaintenance
-            .Where(f => f.CreatedById == userId)
+            .Where(f => f.Printer.WorkspaceId == workspaceId)
             .Where(f => f.Category != null && f.Category != "")
             .Select(f => f.Category!)
             .Distinct()

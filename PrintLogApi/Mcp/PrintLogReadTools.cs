@@ -4,6 +4,7 @@ using ModelContextProtocol.Server;
 using PrintLogApi.Mcp.Apps;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Mcp;
 
@@ -20,8 +21,13 @@ public class PrintLogReadTools(
     IFilamentService filamentService,
     IMcpStatisticsService statisticsService,
     IPrinterService printerService,
-    IProjectService projectService)
+    IProjectService projectService,
+    IWorkspaceCallers workspaceCallers)
 {
+    /// <summary>The caller in their workspace (Phase 0: always the personal one).</summary>
+    private Task<WorkspaceCaller> CallerAsync(CancellationToken ct) =>
+        McpUserContext.RequireCallerAsync(httpContextAccessor.HttpContext!.User, workspaceCallers, ct);
+
     private long CurrentUserId =>
         McpUserContext.RequireUserId(httpContextAccessor.HttpContext!.User);
 
@@ -215,7 +221,7 @@ public class PrintLogReadTools(
         "List your own 3D printers: id, name, make, model, nozzle diameter, and whether the " +
         "printer is active. Use this to resolve a printer you refer to by name into the id that " +
         "search_prints and get_printer_stats take. Paginated (default 25, max 100).")]
-    public Task<McpPage<PrinterListItem>> ListPrinters(
+    public async Task<McpPage<PrinterListItem>> ListPrinters(
         [Description("1-based page number.")] int page = 1,
         [Description("Page size (default 25, max 100).")] int? pageSize = null,
         CancellationToken ct = default)
@@ -223,7 +229,7 @@ public class PrintLogReadTools(
         var validPage = McpPaging.RequirePage(page);
         var validPageSize = McpPaging.ClampPageSize(pageSize);
 
-        return printerService.ListPrintersForMcp(CurrentUserId, validPage, validPageSize, ct);
+        return await printerService.ListPrintersForMcp(await CallerAsync(ct), validPage, validPageSize, ct);
     }
 
     [McpServerTool(Title = "Get Printer", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description(
@@ -232,11 +238,11 @@ public class PrintLogReadTools(
         "on it (spools that have been unloaded are not included). Only the printer's owner can " +
         "read it; any other id returns not found. Weights are grams. A loaded spool's " +
         "remainingGrams is null when it has no starting amount (not tracked).")]
-    public Task<PrinterDetailResult> GetPrinter(
+    public async Task<PrinterDetailResult> GetPrinter(
         [Description("The printer id.")] long id,
         CancellationToken ct = default)
     {
-        return printerService.GetPrinterForMcp(CurrentUserId, id, ct);
+        return await printerService.GetPrinterForMcp(await CallerAsync(ct), id, ct);
     }
 
     [McpServerTool(Title = "List Projects", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description(

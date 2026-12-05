@@ -5,6 +5,7 @@ using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.SortEnums;
 using PrintLogApi.Services;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Services;
 
@@ -83,7 +84,7 @@ public class FilamentRemainingSqlServerTests(EmailPipelineSqlServerTests.SqlServ
 
             Assert.Null((await filaments.GetOwnMaterialDetailForMcp(user.Id, untracked.Id, Ct)).RemainingGrams);
 
-            var printer = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(user.Id, printerId, Ct);
+            var printer = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(TestCallers.For(scope.ServiceProvider, user.Id), printerId, Ct);
             Assert.Equal(900.0, printer.LoadedFilaments.Single(f => f.FilamentId == tracked.Id).RemainingGrams);
             Assert.Null(printer.LoadedFilaments.Single(f => f.FilamentId == untracked.Id).RemainingGrams);
         }

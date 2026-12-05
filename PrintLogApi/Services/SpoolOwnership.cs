@@ -4,9 +4,8 @@ using PrintLogApi.Models;
 namespace PrintLogApi.Services;
 
 /// <summary>
-/// Which links to a spool count. A spool belongs to its creator (<c>Filament.CreatedById</c>), a
-/// printer to <c>Printer.UserId</c>, and every write path checks that a spool it links is the
-/// caller's. A row written before that check existed, or around it, can still name somebody
+/// Which links to a spool count. A spool and a printer each belong to a workspace, and every write
+/// path checks that a spool it links is the caller's. A row written before that check existed, or around it, can still name somebody
 /// else's spool; these rules make such a row inert everywhere it is read, so it can neither show
 /// that spool to the printer's owner nor change the spool's figures for its own owner.
 ///
@@ -18,12 +17,14 @@ namespace PrintLogApi.Services;
 public static class SpoolOwnership
 {
     /// <summary>
-    /// A loaded-spool row counts only when the spool's owner owns the printer: on the printer's
-    /// side (its detail, summary and loaded list, the spool a print event charges) and on the
-    /// spool's side (where it is loaded).
+    /// A loaded-spool row counts only when the spool and the printer are in the same workspace: on
+    /// the printer's side (its detail, summary and loaded list, the spool a print event charges)
+    /// and on the spool's side (where it is loaded). A row with no workspace yet (written by the
+    /// previous app version during a deploy) does not count until the catch-up assigns one.
     /// </summary>
     public static readonly Expression<Func<PrinterFilament, bool>> LoadedRowCounts = pf =>
-        pf.Filament != null && pf.Printer != null && pf.Filament.CreatedById == pf.Printer.UserId;
+        pf.Filament != null && pf.Printer != null
+        && pf.Printer.WorkspaceId != null && pf.Filament.WorkspaceId == pf.Printer.WorkspaceId;
 
     /// <summary>
     /// A usage row counts toward its spool only when the spool's owner created the print or owns

@@ -4,6 +4,7 @@ using ModelContextProtocol.Server;
 using PrintLogApi.Enums;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Mcp;
 
@@ -22,8 +23,13 @@ public class PrintLogWriteTools(
     IFilamentService filamentService,
     IProjectService projectService,
     IPrinterService printerService,
-    IFeedbackService feedbackService)
+    IFeedbackService feedbackService,
+    IWorkspaceCallers workspaceCallers)
 {
+    /// <summary>The caller in their workspace (Phase 0: always the personal one).</summary>
+    private Task<WorkspaceCaller> CallerAsync(CancellationToken ct) =>
+        McpUserContext.RequireCallerAsync(httpContextAccessor.HttpContext!.User, workspaceCallers, ct);
+
     private long CurrentUserId =>
         McpUserContext.RequireUserId(httpContextAccessor.HttpContext!.User);
 
@@ -453,7 +459,7 @@ public class PrintLogWriteTools(
         CancellationToken ct = default)
     {
         return await printerService.CreatePrinterForMcp(
-            CurrentUserId, BuildPrinterInput(
+            await CallerAsync(ct), BuildPrinterInput(
                 make, model, name, description, categoryNickname, nozzleDiameterMm, filamentDiameterMm,
                 beamDiameterMm, bedWidthMm, bedDepthMm, bedHeightMm, screenResolutionXPixels,
                 screenResolutionYPixels, hasHeatedBed, hasHeatedChamber, wattageW, isActive, catalogModelId),
@@ -497,7 +503,7 @@ public class PrintLogWriteTools(
             clear, new HashSet<string>(McpPrinterValidation.ClearableFields));
 
         return await printerService.UpdatePrinterForMcp(
-            CurrentUserId, id, BuildPrinterInput(
+            await CallerAsync(ct), id, BuildPrinterInput(
                 make, model, name, description, categoryNickname, nozzleDiameterMm, filamentDiameterMm,
                 beamDiameterMm, bedWidthMm, bedDepthMm, bedHeightMm, screenResolutionXPixels,
                 screenResolutionYPixels, hasHeatedBed, hasHeatedChamber, wattageW, isActive),
