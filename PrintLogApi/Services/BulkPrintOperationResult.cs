@@ -23,11 +23,15 @@ public sealed record DeletedPrintInfo(long Id, DateTime CreatedDate);
 /// the same as <c>Response.Succeeded</c>: a delete reports an already-missing id as
 /// succeeded, and no telemetry should be emitted for a print that was not there.
 /// </param>
+/// <param name="AffectedWorkspaceIds">
+/// Every workspace whose shared caches (summaries, the grouped feed) list a changed print.
+/// </param>
 public sealed record BulkPrintOperationResult(
     BulkPrintResultDto Response,
     IReadOnlyCollection<long> AffectedUserIds,
-    IReadOnlyCollection<DeletedPrintInfo> DeletedPrints)
+    IReadOnlyCollection<DeletedPrintInfo> DeletedPrints,
+    IReadOnlyCollection<long> AffectedWorkspaceIds)
 {
     public BulkPrintOperationResult(BulkPrintResultDto response, IReadOnlyCollection<long> affectedUserIds)
-        : this(response, affectedUserIds, []) { }
+        : this(response, affectedUserIds, [], []) { }
 }

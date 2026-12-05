@@ -170,4 +170,4 @@ public interface IPrintService
 public sealed record AddPrintResult(Print Print, bool WasReplayed);
 
 /// <summary>A print's creator and its printer's owner: the users who may edit it.</summary>
-public sealed record PrintEditors(long CreatedById, long PrinterOwnerId);
+public sealed record PrintEditors(long CreatedById, long PrinterOwnerId, long? WorkspaceId);

@@ -32,13 +32,30 @@ public sealed class PrintService(
     ICacheVersionService cacheVersionService,
     IPrintFinishNotifier printFinishNotifier,
     IPrintStartNotifier printStartNotifier,
-    IWorkspaceCallers workspaceCallers) : IPrintService
+    IWorkspaceCallers workspaceCallers,
+    IWorkspaceAccess workspaceAccess) : IPrintService
 {
+    /// <summary>
+    /// The user's roles in every workspace they belong to. A role check reads only these, never
+    /// the active workspace, so this answers it the same as the request's own caller would.
+    /// </summary>
+    private Task<WorkspaceCaller> RolesAsync(long userId, CancellationToken ct = default) =>
+        workspaceCallers.ForUserAsync(userId, null, ct);
+
+    /// <summary>
+    /// Whether the user may edit or delete the print: its creator with EditOwnPrint in its
+    /// printer's workspace, anyone with EditAnyPrint there (spec section 5).
+    /// </summary>
+    private bool CanEditPrint(WorkspaceCaller caller, long? workspaceId, long createdById) =>
+        workspaceAccess.CanEdit(caller, workspaceId, createdById, WorkspaceAction.EditOwnPrint, WorkspaceAction.EditAnyPrint);
+
+    private Task<long?> PrinterWorkspaceAsync(long printerId, CancellationToken ct = default) =>
+        context.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).FirstOrDefaultAsync(ct);
+
     /// <summary>
     /// Whether <paramref name="userId"/> may link these spools to a print on
     /// <paramref name="printerId"/>: each must be in the printer's workspace and their role there
-    /// must allow using spools (spec section 4). Prints themselves are converted in Task 11, so
-    /// until then the caller is built here from the user id.
+    /// must allow using spools (spec section 4).
     /// </summary>
     /// <summary>
     /// Whether a print on <paramref name="printerId"/> may belong to <paramref name="projectId"/>:
@@ -59,9 +76,8 @@ public sealed class PrintService(
             return true;
         }
 
-        var workspaceId = await context.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).FirstOrDefaultAsync(ct);
-        var caller = await workspaceCallers.ForUserAsync(userId, null, ct);
-        return await filamentService.CanUseAllFilaments(caller, workspaceId, ids);
+        var workspaceId = await PrinterWorkspaceAsync(printerId, ct);
+        return await filamentService.CanUseAllFilaments(await RolesAsync(userId, ct), workspaceId, ids);
     }
 
     /// <summary>Maximum length of the free-text search term.</summary>
@@ -146,14 +162,15 @@ public sealed class PrintService(
                 throw new BulkRequestInvalidException("Project not found.");
             }
         }
+        var roles = await RolesAsync(userId, ct);
         if (dto.PrinterId.HasValue &&
-            !await context.Printers.AnyAsync(p => p.Id == dto.PrinterId.Value && p.UserId == userId, ct))
+            !await context.Printers.InWorkspaces(roles.WorkspaceIds).AnyAsync(p => p.Id == dto.PrinterId.Value, ct))
         {
             throw new BulkRequestInvalidException("Printer not found.");
         }
 
         // ---- Phase two: resolve each id, then write once. ----
-        // Printer is included because the authorization rule reads Printer.UserId.
+        // Printer is included because the authorization rule reads its workspace.
         var prints = await context.Prints
             .Include(p => p.Printer)
             .Where(p => printIds.Contains(p.Id))
@@ -176,6 +193,7 @@ public sealed class PrintService(
 
         var result = new BulkPrintResultDto();
         var affectedUserIds = new HashSet<long> { userId };
+        var affectedWorkspaceIds = new HashSet<long>();
 
         foreach (var printId in printIds)
         {
@@ -185,8 +203,11 @@ public sealed class PrintService(
                 continue;
             }
 
-            // Parity with PutPrint and UpdatePrintStatus: the creator or the printer's owner.
-            if (print.CreatedById != userId && print.Printer.UserId != userId)
+            // Parity with PutPrint and UpdatePrintStatus: EditOwnPrint on one's own print,
+            // EditAnyPrint on any, in the print's workspace. A print never moves to a printer in
+            // another workspace.
+            if (!CanEditPrint(roles, print.Printer.WorkspaceId, print.CreatedById)
+                || (dto.PrinterId.HasValue && targetPrinterWorkspaceId != print.Printer.WorkspaceId))
             {
                 result.Failed.Add(new BulkPrintFailureDto { Id = printId, Reason = "Forbidden" });
                 continue;
@@ -219,9 +240,14 @@ public sealed class PrintService(
             // UpdatePrintStatus assigns it for the same reason.
             print.UpdatedById = userId;
 
-            // The print's owner and the printer's owner both read cached summaries containing it.
+            // The print's creator, the printer's owner and every member of the workspace read
+            // cached summaries containing it.
             affectedUserIds.Add(print.CreatedById);
             affectedUserIds.Add(print.Printer.UserId);
+            if (print.Printer.WorkspaceId is { } workspaceId)
+            {
+                affectedWorkspaceIds.Add(workspaceId);
+            }
 
             result.Succeeded.Add(printId);
         }
@@ -231,7 +257,7 @@ public sealed class PrintService(
             await context.SaveChangesAsync(ct);
         }
 
-        return new BulkPrintOperationResult(result, affectedUserIds);
+        return new BulkPrintOperationResult(result, affectedUserIds, [], affectedWorkspaceIds);
     }
 
     public async Task<McpPage<PrintListItem>> SearchOwnPrintsForMcp(
@@ -759,7 +785,7 @@ public sealed class PrintService(
         context.Prints
             .AsNoTracking()
             .Where(p => p.Id == id)
-            .Select(p => new PrintEditors(p.CreatedById, p.Printer.UserId))
+            .Select(p => new PrintEditors(p.CreatedById, p.Printer.UserId, p.Printer.WorkspaceId))
             .FirstOrDefaultAsync();
 
     public async Task<AddPrintResult> CreatePrint(AddPrintDTO print, long userId, PrintSource sourceCandidate)
@@ -822,7 +848,7 @@ public sealed class PrintService(
                 // the same way (#199) and notifies exactly once: an overlapping finish that won
                 // the claim has already notified, and this one writes nothing.
                 var claimed = await PrintFinishTransition.SaveIfStillUnfinished(context, existing, userId);
-                cacheVersionService.InvalidateUserCache(userId);
+                cacheVersionService.InvalidateResourceCaches(userId, await PrinterWorkspaceAsync(existing.PrinterId));
                 if (claimed)
                 {
                     await printFinishNotifier.NotifyIfJustFinished(existing, previousStatus);
@@ -835,7 +861,7 @@ public sealed class PrintService(
             else
             {
                 await context.SaveChangesAsync();
-                cacheVersionService.InvalidateUserCache(userId);
+                cacheVersionService.InvalidateResourceCaches(userId, await PrinterWorkspaceAsync(existing.PrinterId));
                 // A connector that created the print Pending and now reports it running (#235).
                 printStartNotifier.NotifyIfJustStarted(existing, previousStatus);
             }
@@ -962,10 +988,10 @@ public sealed class PrintService(
         }
         newPrint.Printer = printer;
 
-        // Check if the user had access to that printer!
-        if (userId != printer.UserId)
+        // Creating a print takes CreatePrint in the printer's workspace. A non-member and a
+        // Viewer both get today's answer for a printer that is not theirs.
+        if (!workspaceAccess.Can(await RolesAsync(userId), printer.WorkspaceId, WorkspaceAction.CreatePrint))
         {
-            //return BadRequest();
             throw new UserCannotAccessPrinterException();
         }
 
@@ -1116,12 +1142,19 @@ public sealed class PrintService(
             return replay;
         }
 
-        // Ownership checks. Foreign/missing ids all surface the same NotFound (no existence oracle).
+        // A printer outside the caller's workspaces and a missing one surface the same NotFound
+        // (no existence oracle); a member whose role cannot create prints there is forbidden.
+        var roles = await RolesAsync(userId, ct);
         var printer = await context.Printers
-            .FirstOrDefaultAsync(p => p.Id == printerId && p.UserId == userId, ct);
+            .InWorkspaces(roles.WorkspaceIds)
+            .FirstOrDefaultAsync(p => p.Id == printerId, ct);
         if (printer == null)
         {
             throw McpToolException.NotFound("Printer not found.");
+        }
+        if (!workspaceAccess.Can(roles, printer.WorkspaceId, WorkspaceAction.CreatePrint))
+        {
+            throw McpToolException.Forbidden("Your role in this workspace cannot log prints.");
         }
 
         if (projectId.HasValue && !await ProjectFitsPrinterAsync(userId, projectId.Value, printer.Id, ct))
@@ -1199,7 +1232,7 @@ public sealed class PrintService(
             throw;
         }
 
-        cacheVersionService.InvalidateUserCache(userId);
+        cacheVersionService.InvalidateResourceCaches(userId, printer.WorkspaceId);
         printStartNotifier.NotifyIfJustStarted(newPrint, previousStatus: null);
         return await BuildCreatePrintResult(newPrint.Id, wasReplayed: false, userId, ct);
     }
@@ -1228,7 +1261,7 @@ public sealed class PrintService(
         // Short-circuit order is load-bearing: the null test stays on the left so the query is
         // still skipped entirely when the id is absent.
         if (record.CreatedPrintId is not { } createdPrintId
-            || !await context.Prints.AnyAsync(p => p.Id == createdPrintId && p.CreatedById == userId, ct))
+            || !await context.Prints.InWorkspaces((await RolesAsync(userId, ct)).WorkspaceIds).AnyAsync(p => p.Id == createdPrintId, ct))
         {
             throw McpToolException.NotFound("The prior result for this idempotency key no longer exists.");
         }
@@ -1430,7 +1463,7 @@ public sealed class PrintService(
     private async Task<CreatePrintResult> BuildCreatePrintResult(
         long printId, bool wasReplayed, long userId, CancellationToken ct)
     {
-        var detail = await GetOwnPrintDetailForMcp(await workspaceCallers.ForUserAsync(userId, null, ct), printId, ct)
+        var detail = await GetOwnPrintDetailForMcp(await RolesAsync(userId, ct), printId, ct)
             ?? throw McpToolException.NotFound("Print not found.");
         return new CreatePrintResult(detail, wasReplayed, await BuildMaterialRemaining(printId, userId, ct));
     }
@@ -1463,12 +1496,19 @@ public sealed class PrintService(
         Guid? projectId, bool materialsProvided, IReadOnlyList<MaterialUsageInput>? materials,
         ISet<string> clearFields, CancellationToken ct)
     {
+        var roles = await RolesAsync(userId, ct);
         var print = await context.Prints
             .Include(p => p.FilamentUsage)
-            .FirstOrDefaultAsync(p => p.Id == printId && p.CreatedById == userId, ct);
+            .Include(p => p.Printer)
+            .InWorkspaces(roles.WorkspaceIds)
+            .FirstOrDefaultAsync(p => p.Id == printId, ct);
         if (print == null)
         {
             throw McpToolException.NotFound("Print not found.");
+        }
+        if (!CanEditPrint(roles, print.Printer.WorkspaceId, print.CreatedById))
+        {
+            throw McpToolException.Forbidden("Your role in this workspace cannot change this print.");
         }
 
         // Canonicalize to the same form create_print stores, so a field's value does not depend on
@@ -1495,8 +1535,9 @@ public sealed class PrintService(
         Guard("estimatedDurationSeconds", estimatedDurationSeconds.HasValue);
         Guard("projectId", projectId.HasValue);
 
-        if (printerId.HasValue &&
-            !await context.Printers.AnyAsync(p => p.Id == printerId.Value && p.UserId == userId, ct))
+        // A print stays in its workspace: another printer must be in the same one.
+        if (printerId.HasValue && await PrinterWorkspaceAsync(printerId.Value, ct) is var targetWorkspaceId
+            && (targetWorkspaceId == null || targetWorkspaceId != print.Printer.WorkspaceId))
         {
             throw McpToolException.NotFound("Printer not found.");
         }
@@ -1572,9 +1613,9 @@ public sealed class PrintService(
 
         print.UpdatedById = userId;
         await context.SaveChangesAsync(ct);
-        cacheVersionService.InvalidateUserCache(userId);
+        cacheVersionService.InvalidateResourceCaches(userId, print.Printer.WorkspaceId);
 
-        return await GetOwnPrintDetailForMcp(await workspaceCallers.ForUserAsync(userId, null, ct), printId, ct)
+        return await GetOwnPrintDetailForMcp(roles, printId, ct)
             ?? throw McpToolException.NotFound("Print not found.");
     }
 
@@ -1587,6 +1628,7 @@ public sealed class PrintService(
             throw new ArgumentNullException(nameof(id));
         }
 
+        var printWorkspaceId = existingPrint.Printer.WorkspaceId;
         var slotsWithSpool = SlotsWithSpool(existingPrint);
         var ownRowIds = ChildRows.IdsOf(existingPrint.FilamentUsage, r => r.Id);
         var updatedPrint = mapper.Map<PutPrintDetailDto, Print>(dto, existingPrint);
@@ -1602,13 +1644,13 @@ public sealed class PrintService(
         var printer = await context.Printers.FindAsync(dto.PrinterId);
         updatedPrint.Printer = printer!;
 
-        // Check if the user had access to that printer!
+        // A print stays in its workspace: the printer must be in the one the print was in. The
+        // controller has already checked the caller may edit the print there.
         // Null-forgiven: an unknown PrinterId already threw here before nullable analysis was
         // enabled, and it fails closed either way. Returning a clean not-found instead is a
         // behaviour change, tracked in #57.
-        if (userId != printer!.UserId)
+        if (printer!.WorkspaceId == null || printer.WorkspaceId != printWorkspaceId)
         {
-            //return BadRequest();
             throw new UserCannotAccessPrinterException();
         }
 
@@ -1703,8 +1745,10 @@ public sealed class PrintService(
             return;
         }
 
+        // Spools in the print's workspace stay linked; any other is a row the caller cannot see.
+        var workspaceId = await PrinterWorkspaceAsync(print.PrinterId);
         var owned = await context.Filaments
-            .Where(f => linked.Contains(f.Id) && f.CreatedById == userId)
+            .Where(f => linked.Contains(f.Id) && f.WorkspaceId != null && f.WorkspaceId == workspaceId)
             .Select(f => f.Id)
             .ToListAsync();
         foreach (var row in print.FilamentUsage!.Where(r => r.FilamentId is { } id && !owned.Contains(id)))
@@ -1775,8 +1819,10 @@ public sealed class PrintService(
             ?? throw new DoesNotExistException();
 
         // ---- Validate everything first: a rejected patch must leave the print untouched. ----
-        if (dto.PrinterId.HasValue &&
-            !await context.Printers.AnyAsync(p => p.Id == dto.PrinterId.Value && p.UserId == userId))
+        // A print stays in its workspace: another printer must be in the same one.
+        if (dto.PrinterId.HasValue
+            && await PrinterWorkspaceAsync(dto.PrinterId.Value) is var targetWorkspaceId
+            && (targetWorkspaceId == null || targetWorkspaceId != await PrinterWorkspaceAsync(print.PrinterId)))
         {
             throw new UserCannotAccessPrinterException();
         }
@@ -1955,11 +2001,13 @@ public sealed class PrintService(
 
         var print = await context.Prints
             .Where(p => p.Id == id)
-            .Select(p => new { p.CreatedById, p.Status, p.ExternalSource, p.ExternalId })
+            .Select(p => new { p.CreatedById, p.Status, p.ExternalSource, p.ExternalId, p.Printer.WorkspaceId })
             .FirstOrDefaultAsync()
             ?? throw new DoesNotExistException();
 
-        if (print.CreatedById != userId)
+        // Claiming links a job to a print in the printer's workspace, which any member who may
+        // log prints there may do (whoever started the print).
+        if (!workspaceAccess.Can(await RolesAsync(userId), print.WorkspaceId, WorkspaceAction.CreatePrint))
         {
             throw new ForbiddenException();
         }
@@ -1982,7 +2030,9 @@ public sealed class PrintService(
             throw new PrintClaimConflictException("Only a print that is Printing can be claimed.");
         }
 
-        if (await FindPrintIdByExternalPair(userId, source, externalId) is { } holder)
+        // The pair is unique per print creator (IX_Prints_User_ExternalSource_ExternalId), so it
+        // is checked against the print's creator, not the caller.
+        if (await FindPrintIdByExternalPair(print.CreatedById, source, externalId) is { } holder)
         {
             throw new PrintClaimConflictException("The job is already logged as another print.", holder);
         }
@@ -2024,7 +2074,7 @@ public sealed class PrintService(
         }
         catch (System.Data.Common.DbException ex)
         {
-            if (await FindPrintIdByExternalPair(userId, source, externalId) is { } winner && winner != id)
+            if (await FindPrintIdByExternalPair(print.CreatedById, source, externalId) is { } winner && winner != id)
             {
                 throw new PrintClaimConflictException("The job is already logged as another print.", winner, ex);
             }
@@ -2042,7 +2092,7 @@ public sealed class PrintService(
             throw new PrintClaimConflictException("The print changed while it was being claimed.");
         }
 
-        cacheVersionService.InvalidateUserCache(userId);
+        cacheVersionService.InvalidateResourceCaches(userId, print.WorkspaceId);
         telemetry.TrackEvent("PrintClaimed");
 
         return await ClaimedResult(id, wasReplayed: false);
@@ -2427,7 +2477,9 @@ public sealed class PrintService(
         var byId = prints.ToDictionary(p => p.Id);
         var result = new BulkPrintResultDto();
         var affectedUserIds = new HashSet<long> { userId };
+        var affectedWorkspaceIds = new HashSet<long>();
         var toDelete = new List<Print>();
+        var roles = await RolesAsync(userId, ct);
 
         foreach (var printId in printIds)
         {
@@ -2438,8 +2490,8 @@ public sealed class PrintService(
                 continue;
             }
 
-            // Parity with the single-item DeletePrint: creator only.
-            if (print.CreatedById != userId)
+            // Parity with the single-item DeletePrint: the same rule as editing.
+            if (!CanEditPrint(roles, print.Printer.WorkspaceId, print.CreatedById))
             {
                 result.Failed.Add(new BulkPrintFailureDto { Id = printId, Reason = "Forbidden" });
                 continue;
@@ -2447,6 +2499,10 @@ public sealed class PrintService(
 
             affectedUserIds.Add(print.CreatedById);
             affectedUserIds.Add(print.Printer.UserId);
+            if (print.Printer.WorkspaceId is { } workspaceId)
+            {
+                affectedWorkspaceIds.Add(workspaceId);
+            }
             toDelete.Add(print);
             result.Succeeded.Add(printId);
         }
@@ -2460,7 +2516,8 @@ public sealed class PrintService(
         return new BulkPrintOperationResult(
             result,
             affectedUserIds,
-            toDelete.Select(p => new DeletedPrintInfo(p.Id, p.CreatedDate)).ToList());
+            toDelete.Select(p => new DeletedPrintInfo(p.Id, p.CreatedDate)).ToList(),
+            affectedWorkspaceIds);
     }
 
     /// <summary>

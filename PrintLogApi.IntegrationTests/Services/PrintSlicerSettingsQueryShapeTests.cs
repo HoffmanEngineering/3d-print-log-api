@@ -7,6 +7,7 @@ using PrintLogApi.Models.DTOs.Print;
 using PrintLogApi.Services;
 using PrintLogApi.Services.SlicerSettings;
 using Xunit;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Services;
 
@@ -59,7 +60,9 @@ public class PrintSlicerSettingsQueryShapeTests(CustomWebApplicationFactory fact
         return (new PrintSlicerSettingsService(
             new PrintLogContext(options),
             sp.GetRequiredService<ICacheVersionService>(),
-            sp.GetRequiredService<TelemetryClient>()), recorder);
+            sp.GetRequiredService<TelemetryClient>(),
+            sp.GetRequiredService<IWorkspaceCallers>(),
+            sp.GetRequiredService<IWorkspaceAccess>()), recorder);
     }
 
     private async Task<long> CreatePrintAsync()

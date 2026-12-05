@@ -100,7 +100,8 @@ public class GroupedFeedQueryShapeTests : IClassFixture<CustomWebApplicationFact
             sp.GetRequiredService<ICacheVersionService>(),
             sp.GetRequiredService<IPrintFinishNotifier>(),
             sp.GetRequiredService<IPrintStartNotifier>(),
-            sp.GetRequiredService<IWorkspaceCallers>());
+            sp.GetRequiredService<IWorkspaceCallers>(),
+            sp.GetRequiredService<IWorkspaceAccess>());
 
         return (service, recorder);
     }

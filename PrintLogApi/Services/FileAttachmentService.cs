@@ -13,7 +13,8 @@ public class FileAttachmentService(
     IMediaStorageQuotaService quota,
     IBlobStorageService blobStorageService,
     IPlanLimits planLimits,
-    IWorkspaceCallers workspaceCallers) : IFileAttachmentService
+    IWorkspaceCallers workspaceCallers,
+    IWorkspaceAccess workspaceAccess) : IFileAttachmentService
 {
     private const string AttachmentContainer = "printattachments";
     private const long MaxFileSizeBytes = 200L * 1024 * 1024; // 200MB
@@ -26,8 +27,7 @@ public class FileAttachmentService(
         var print = await context.Prints.FindAsync(printId)
             ?? throw new NotFoundException($"Print {printId} not found.");
 
-        if (print.CreatedById != userId)
-            throw new ForbiddenException("You do not own this print.");
+        await AssertCanEditAsync(print, userId);
 
         var plan = await AssertProAsync(print);
         await AssertFileQuotaAsync(printId, plan, request.SizeBytes);
@@ -49,8 +49,7 @@ public class FileAttachmentService(
         var print = await context.Prints.FindAsync(printId)
             ?? throw new NotFoundException($"Print {printId} not found.");
 
-        if (print.CreatedById != userId)
-            throw new ForbiddenException("You do not own this print.");
+        await AssertCanEditAsync(print, userId);
 
         var plan = await AssertProAsync(print);
 
@@ -181,12 +180,13 @@ public class FileAttachmentService(
     {
         var attachment = await context.PrintAttachments
             .Include(pa => pa.File)
+            .Include(pa => pa.Print)
             .Where(pa => pa.Id == fileId && pa.PrintId == printId)
             .SingleOrDefaultAsync()
             ?? throw new NotFoundException($"File {fileId} not found on print {printId}.");
 
-        if (attachment.CreatedById != userId)
-            throw new ForbiddenException("You do not own this file.");
+        // Removing a file is an edit to the print, under the same rule as editing it.
+        await AssertCanEditAsync(attachment.Print, userId);
 
         context.PrintAttachments.Remove(attachment);
         context.Files.Remove(attachment.File);
@@ -197,6 +197,21 @@ public class FileAttachmentService(
     }
 
     // ── Private helpers ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// Attaching or removing a file edits the print: EditOwnPrint on one's own print,
+    /// EditAnyPrint on any, in the print's workspace (its printer's).
+    /// </summary>
+    private async Task AssertCanEditAsync(Print print, long userId)
+    {
+        var workspaceId = await context.Printers
+            .Where(p => p.Id == print.PrinterId)
+            .Select(p => p.WorkspaceId)
+            .FirstOrDefaultAsync();
+        var caller = await workspaceCallers.ForUserAsync(userId, null, CancellationToken.None);
+        if (!workspaceAccess.CanEdit(caller, workspaceId, print.CreatedById, WorkspaceAction.EditOwnPrint, WorkspaceAction.EditAnyPrint))
+            throw new ForbiddenException("You cannot change this print's files.");
+    }
 
     /// <summary>The plan of the print's workspace, and the workspace whose storage it uses.</summary>
     private sealed record AttachmentPlan(PlanLimitValues Limits, long WorkspaceId);
