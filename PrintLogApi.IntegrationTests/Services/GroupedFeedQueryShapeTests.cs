@@ -9,6 +9,7 @@ using PrintLogApi.Models.DTOs.Print;
 using PrintLogApi.Services;
 using Xunit;
 using PrintLogApi.Workspaces;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Services;
 
@@ -70,6 +71,12 @@ public class GroupedFeedQueryShapeTests : IClassFixture<CustomWebApplicationFact
     /// <c>AnalyticsRoundTripTests</c> does it: the interceptor has to be attached without
     /// changing how the application registers its context.
     /// </summary>
+    private long TestUserWorkspaceId()
+    {
+        using var scope = _factory.Services.CreateScope();
+        return TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId).PersonalWorkspaceId;
+    }
+
     private (PrintService Service, CommandRecorder Recorder) RecordingService()
     {
         var scope = _factory.Services.CreateScope();
@@ -135,7 +142,7 @@ public class GroupedFeedQueryShapeTests : IClassFixture<CustomWebApplicationFact
         await service.GetGroupedFeedAsync(
             pageNumber: 1,
             pageSize: 25,
-            userId: IntegrationTestSeeder.TestUserId,
+            workspaceId: TestUserWorkspaceId(),
             searchText: "needle");
 
         Assert.NotEmpty(recorder.Commands);
@@ -152,7 +159,7 @@ public class GroupedFeedQueryShapeTests : IClassFixture<CustomWebApplicationFact
         await service.GetGroupedFeedAsync(
             pageNumber: 1,
             pageSize: 25,
-            userId: IntegrationTestSeeder.TestUserId,
+            workspaceId: TestUserWorkspaceId(),
             searchText: "needle");
 
         // A statement that restricts to standalone prints has no use for the Projects table:
@@ -178,7 +185,7 @@ public class GroupedFeedQueryShapeTests : IClassFixture<CustomWebApplicationFact
         await service.GetGroupedFeedAsync(
             pageNumber: 1,
             pageSize: 25,
-            userId: IntegrationTestSeeder.TestUserId,
+            workspaceId: TestUserWorkspaceId(),
             searchText: "needle");
 
         // Two branches, one evaluation each: the per-project filtered counts and the standalone
@@ -224,7 +231,7 @@ public class GroupedFeedQueryShapeTests : IClassFixture<CustomWebApplicationFact
         await service.GetGroupedFeedAsync(
             pageNumber: 1,
             pageSize: 25,
-            userId: IntegrationTestSeeder.TestUserId,
+            workspaceId: TestUserWorkspaceId(),
             searchText: "needle");
 
         // The totals query is identifiable by the table it aggregates. It must reach its rows

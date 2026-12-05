@@ -2,6 +2,7 @@
 using PrintLogApi.Models;
 using PrintLogApi.Services;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Mcp;
 
@@ -56,7 +57,7 @@ public class UpdatePrintServiceTests : IClassFixture<McpDataWebApplicationFactor
             IntegrationTestSeeder.TestUserId, id, "SHOULD NOT STICK", null, null, null, McpTestData.OtherPrinterId,
             null, null, null, null, null, null, null, null, false, null, None, CancellationToken.None));
         // Re-read: nothing changed (validate-before-mutate).
-        var still = await Svc(scope).GetOwnPrintDetailForMcp(IntegrationTestSeeder.TestUserId, id, CancellationToken.None);
+        var still = await Svc(scope).GetOwnPrintDetailForMcp(TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), id, CancellationToken.None);
         Assert.Equal("Orig", still!.Title);
         Assert.Equal(McpTestData.SearchPrinterId, still.PrinterId);
     }

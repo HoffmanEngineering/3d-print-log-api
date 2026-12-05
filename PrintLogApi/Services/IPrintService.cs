@@ -2,6 +2,7 @@
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Print;
 using PrintLogApi.Models.SortEnums;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
@@ -53,20 +54,21 @@ public interface IPrintService
         IReadOnlyList<MaterialUsageInput>? materials, ISet<string> clearFields, CancellationToken ct);
 
     /// <summary>
-    /// Read-only, creator-only, paginated print search for the MCP server. Filters are applied
-    /// before paging; results are ordered StartDate DESC, Id DESC. Units are grams and seconds.
+    /// Read-only, paginated search of the active workspace's prints for the MCP server. Filters
+    /// are applied before paging; results are ordered StartDate DESC, Id DESC. Units are grams
+    /// and seconds.
     /// </summary>
     Task<McpPage<PrintListItem>> SearchOwnPrintsForMcp(
-        long userId, int page, int pageSize, Print.PrintStatus? status, long? printerId,
+        WorkspaceCaller caller, int page, int pageSize, Print.PrintStatus? status, long? printerId,
         Guid? filamentId, DateTimeOffset? from, DateTimeOffset? to, string? query,
         CancellationToken ct);
 
     /// <summary>
-    /// Creator-only print detail for the MCP server. Returns null when the print does not exist
-    /// OR is not owned by <paramref name="userId"/> (no existence oracle for foreign prints,
-    /// even public/unlisted ones). Excludes images, comments, files, and URLs.
+    /// Print detail for the MCP server, for a print in one of the caller's workspaces. Returns
+    /// null when the print does not exist OR is outside them (no existence oracle for other
+    /// prints, even public/unlisted ones). Excludes images, comments, files, and URLs.
     /// </summary>
-    Task<PrintDetailResult?> GetOwnPrintDetailForMcp(long userId, long printId, CancellationToken ct);
+    Task<PrintDetailResult?> GetOwnPrintDetailForMcp(WorkspaceCaller caller, long printId, CancellationToken ct);
 
     Task<Comment> AddPrintComment(Print print, string commentBody, long userId);
     Task DeletePrint(Print existingPrint);
@@ -76,7 +78,7 @@ public interface IPrintService
     /// owns <paramref name="destination"/> and it is left open; for the export endpoint that is the
     /// response body, so headers must be set before this is awaited.
     /// </summary>
-    Task WritePrintReportAsCsvForUser(long userId, Stream destination, CancellationToken cancellationToken = default);
+    Task WritePrintReportAsCsvForWorkspace(long workspaceId, Stream destination, CancellationToken cancellationToken = default);
     Task<Print?> GetPrintById(long id);
 
     /// <summary>
@@ -84,18 +86,18 @@ public interface IPrintService
     /// null when the print does not exist.
     /// </summary>
     Task<PrintEditors?> GetPrintEditors(long id);
-    Task<List<PrintStatistic>> GetPrintStatisticsForUser(long userId, DateTimeOffset fromDate, DateTimeOffset toDate);
+    Task<List<PrintStatistic>> GetPrintStatisticsForWorkspace(long workspaceId, DateTimeOffset fromDate, DateTimeOffset toDate);
     /// <summary>
     /// The statuses and projectIds collections replace the former scalar filters; the caller
     /// folds any legacy scalar parameters into them so there is a single code path here.
     /// The date range is half-open [fromDate, toDate).
     /// </summary>
-    Task<PagedList<PrintSummaryDTO>> SearchPrintSummary(PagedRequest pagingRequest, string? searchText, SortRequest<PrintSummarySortColumn> sortRequest, IEnumerable<long>? filterByPrinterIds, IEnumerable<Guid>? filterByFilamentIds, IReadOnlyCollection<Print.PrintStatus>? statuses, long? userId, long? currentUserId, IReadOnlyCollection<Guid>? projectIds = null, DateTimeOffset? fromDate = null, DateTimeOffset? toDate = null);
+    Task<PagedList<PrintSummaryDTO>> SearchPrintSummary(PagedRequest pagingRequest, string? searchText, SortRequest<PrintSummarySortColumn> sortRequest, IEnumerable<long>? filterByPrinterIds, IEnumerable<Guid>? filterByFilamentIds, IReadOnlyCollection<Print.PrintStatus>? statuses, long? userId, long? currentUserId, long? activeWorkspaceId, IReadOnlyCollection<Guid>? projectIds = null, DateTimeOffset? fromDate = null, DateTimeOffset? toDate = null);
     Task<List<PrintFeedSummaryDto>> GetPrintFeedSummary(long? currentUserId, int numberOfRecords, DateTimeOffset fromDateTime);
     Task<PagedList<GroupedFeedItemDto>> GetGroupedFeedAsync(
         int pageNumber,
         int pageSize,
-        long userId,
+        long workspaceId,
         string? searchText = null,
         IEnumerable<long>? filterByPrinterIds = null,
         IEnumerable<Guid>? filterByFilamentIds = null,
@@ -145,7 +147,7 @@ public interface IPrintService
     /// no external pair, created after <paramref name="createdAfter"/> when given. Newest first,
     /// at most <paramref name="limit"/>.
     /// </summary>
-    Task<List<ClaimablePrintDto>> GetClaimablePrints(long userId, long printerId, DateTimeOffset? createdAfter, int limit, CancellationToken ct);
+    Task<List<ClaimablePrintDto>> GetClaimablePrints(long workspaceId, long printerId, DateTimeOffset? createdAfter, int limit, CancellationToken ct);
     Task<Print> UpdatePrintStatus(long id, Print.PrintStatus newStatus, long userId);
     Task UpdateFilamentUsageWeights(Print print);
 

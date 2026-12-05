@@ -1,6 +1,7 @@
 ﻿using PrintLogApi.Models;
 using PrintLogApi.Services;
 using Xunit;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Mcp;
 
@@ -49,7 +50,7 @@ public class GetPrintDetailMcpTests : IClassFixture<McpDataWebApplicationFactory
 
         using var s2 = _factory.Services.CreateScope();
         var svc = s2.ServiceProvider.GetRequiredService<IPrintService>();
-        var detail = await svc.GetOwnPrintDetailForMcp(IntegrationTestSeeder.TestUserId, printId, CancellationToken.None);
+        var detail = await svc.GetOwnPrintDetailForMcp(TestCallers.For(s2.ServiceProvider, IntegrationTestSeeder.TestUserId), printId, CancellationToken.None);
 
         Assert.Equal("rt.gcode", detail!.FileName);
         Assert.Equal("https://x", detail.Url);
@@ -116,7 +117,7 @@ public class GetPrintDetailMcpTests : IClassFixture<McpDataWebApplicationFactory
 
         using var s2 = _factory.Services.CreateScope();
         var svc = s2.ServiceProvider.GetRequiredService<IPrintService>();
-        var detail = await svc.GetOwnPrintDetailForMcp(IntegrationTestSeeder.TestUserId, printId, CancellationToken.None);
+        var detail = await svc.GetOwnPrintDetailForMcp(TestCallers.For(s2.ServiceProvider, IntegrationTestSeeder.TestUserId), printId, CancellationToken.None);
 
         var resin = Assert.Single(detail!.MaterialsUsed, r => r.FilamentId == IntegrationTestSeeder.TestResinFilamentId);
         Assert.Equal(46.75, resin.Grams);

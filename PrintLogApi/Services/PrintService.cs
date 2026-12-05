@@ -235,11 +235,12 @@ public sealed class PrintService(
     }
 
     public async Task<McpPage<PrintListItem>> SearchOwnPrintsForMcp(
-        long userId, int page, int pageSize, PrintStatus? status, long? printerId,
+        WorkspaceCaller caller, int page, int pageSize, PrintStatus? status, long? printerId,
         Guid? filamentId, DateTimeOffset? from, DateTimeOffset? to, string? searchQuery,
         CancellationToken ct)
     {
-        var query = context.Prints.AsNoTracking().Where(p => p.CreatedById == userId);
+        var workspaceIds = caller.WorkspaceIds;
+        var query = context.Prints.AsNoTracking().InWorkspace(caller.ActiveWorkspaceId);
 
         if (searchQuery is not null && string.IsNullOrWhiteSpace(searchQuery))
         {
@@ -258,11 +259,12 @@ public sealed class PrintService(
             var term = searchQuery.Trim().ToLower();
             query = query.Where(p =>
                 p.Title!.ToLower().Contains(term)
-                // Ownership, not merely non-null: matching on a project the caller does not own
-                // would turn search_prints into an existence oracle for another user's project
-                // names (guess a name, see whether a hit comes back).
+                // Membership, not merely non-null: matching on a project outside the caller's
+                // workspaces would turn search_prints into an existence oracle for another
+                // workspace's project names (guess a name, see whether a hit comes back).
                 || (p.Project != null
-                    && p.Project.CreatedById == userId
+                    && p.Project.WorkspaceId != null
+                    && workspaceIds.Contains(p.Project.WorkspaceId.Value)
                     && p.Project.Name!.ToLower().Contains(term)));
         }
 
@@ -298,11 +300,11 @@ public sealed class PrintService(
                 p.Id,
                 p.Title,
                 p.Status,
-                // Gate related names on ownership, not merely on non-null. A corrupt or imported
-                // row can point at another user's printer or project, and its NAME is their data.
-                // Same rule already applied to the filament rows below.
-                PrinterId = p.Printer != null && p.Printer.UserId == userId ? (long?)p.PrinterId : null,
-                PrinterName = p.Printer != null && p.Printer.UserId == userId ? p.Printer.Name : null,
+                // Gate related names on membership, not merely on non-null. A corrupt or imported
+                // row can point at a project in a workspace the caller is not in, and its NAME is
+                // that workspace's data. The printer is in the active workspace by the filter.
+                PrinterId = p.Printer != null ? (long?)p.PrinterId : null,
+                PrinterName = p.Printer != null ? p.Printer.Name : null,
                 p.StartDate,
                 // Canonical material usage: the per-filament rows, each resolved by
                 // FilamentProfile.UsageRowMg (PrintMetrics.RowsMgExpr). The scalar
@@ -313,8 +315,8 @@ public sealed class PrintService(
                 p.EstimatedPrintTimeInSeconds,
                 // Material provenance: true when ANY contributing usage row fell back to its estimate.
                 MaterialIsEstimated = materialIsEstimated,
-                ProjectId = p.Project != null && p.Project.CreatedById == userId ? p.ProjectId : null,
-                ProjectName = p.Project != null && p.Project.CreatedById == userId ? p.Project.Name : null,
+                ProjectId = p.Project != null && p.Project.WorkspaceId != null && workspaceIds.Contains(p.Project.WorkspaceId.Value) ? p.ProjectId : null,
+                ProjectName = p.Project != null && p.Project.WorkspaceId != null && workspaceIds.Contains(p.Project.WorkspaceId.Value) ? p.Project.Name : null,
             }, PrintMetrics.RowsMgExpr, PrintMetrics.RowsAreEstimatedExpr))
             .ToListAsync(ct);
 
@@ -348,19 +350,22 @@ public sealed class PrintService(
     /// </summary>
     public const int MaxMaterialsUsed = 100;
 
-    public async Task<PrintDetailResult?> GetOwnPrintDetailForMcp(long userId, long printId, CancellationToken ct)
+    public async Task<PrintDetailResult?> GetOwnPrintDetailForMcp(WorkspaceCaller caller, long printId, CancellationToken ct)
     {
+        var workspaceIds = caller.WorkspaceIds;
         var row = await context.Prints.AsNoTracking()
-            .Where(p => p.Id == printId && p.CreatedById == userId)
+            .InWorkspaces(workspaceIds)
+            .Where(p => p.Id == printId)
             .SelectWith((p, usageRow) => new
             {
                 p.Id,
                 p.Title,
                 p.Status,
-                // Ownership-gated for the same reason as the filament rows below: a cross-owner
-                // printer or project reference would leak that user's chosen names.
-                PrinterId = p.Printer != null && p.Printer.UserId == userId ? (long?)p.PrinterId : null,
-                PrinterName = p.Printer != null && p.Printer.UserId == userId ? p.Printer.Name : null,
+                // Membership-gated for the same reason as the filament rows below: a project in
+                // a workspace the caller is not in would leak that workspace's chosen names. The
+                // printer is in one of the caller's workspaces by the filter.
+                PrinterId = p.Printer != null ? (long?)p.PrinterId : null,
+                PrinterName = p.Printer != null ? p.Printer.Name : null,
                 p.StartDate,
                 p.PrintTimeInSeconds,
                 p.EstimatedPrintTimeInSeconds,
@@ -370,8 +375,8 @@ public sealed class PrintService(
                 p.AllowComments,
                 p.AllowFileDownloads,
                 p.Notes,
-                ProjectId = p.Project != null && p.Project.CreatedById == userId ? p.ProjectId : null,
-                ProjectName = p.Project != null && p.Project.CreatedById == userId ? p.Project.Name : null,
+                ProjectId = p.Project != null && p.Project.WorkspaceId != null && workspaceIds.Contains(p.Project.WorkspaceId.Value) ? p.ProjectId : null,
+                ProjectName = p.Project != null && p.Project.WorkspaceId != null && workspaceIds.Contains(p.Project.WorkspaceId.Value) ? p.Project.Name : null,
 
                 // Optional navigation => EF emits a LEFT JOIN, so rows with a NULL FilamentId
                 // are preserved. An inner join would silently drop them and the per-material
@@ -385,7 +390,7 @@ public sealed class PrintService(
                     .OrderBy(pf => pf.Id)
                     .Select(usageRow)
                     .ToList(),
-            }, McpUsageRow.For(userId))
+            }, McpUsageRow.For(workspaceIds))
             .FirstOrDefaultAsync(ct);
 
         if (row is null)
@@ -459,6 +464,7 @@ public sealed class PrintService(
         IReadOnlyCollection<PrintStatus>? statuses,
         long? userId,
         long? currentUserId,
+        long? activeWorkspaceId,
         IReadOnlyCollection<Guid>? projectIds = null,
         DateTimeOffset? fromDate = null,
         DateTimeOffset? toDate = null)
@@ -477,10 +483,11 @@ public sealed class PrintService(
         var filamentIdList = filterByFilamentIds?.ToList();
 
         IQueryable<Print> printQuery;
-        // if a userId is provided, filter by
-        if (userId.HasValue && userId != currentUserId)
+        // A userId other than the caller's is a visitor reading that user's public prints;
+        // otherwise this is the caller's own list, which is their active workspace's prints.
+        var ownView = !(userId.HasValue && userId != currentUserId);
+        if (!ownView)
         {
-            // Get the user's public prints
             printQuery = context.Prints
                 .Where(p => p.CreatedById == userId)
                 .Where(p => p.ViewStatus == Print.PrintViewStatus.Public);
@@ -488,8 +495,11 @@ public sealed class PrintService(
         }
         else
         {
-            printQuery = context.Prints
-                .Where(p => p.CreatedById == currentUserId);
+            if (activeWorkspaceId is not { } workspaceId)
+            {
+                throw new ArgumentException("The caller's own list needs their active workspace.", nameof(activeWorkspaceId));
+            }
+            printQuery = context.Prints.InWorkspace(workspaceId);
         }
 
         foreach (var text in PrintSearchPredicate.SplitCriteria(searchText))
@@ -598,21 +608,39 @@ public sealed class PrintService(
             .Select(p => mapper.Map<PrintSummaryDTO>(p))
             .ToList();
 
-        // What a reader who is not the creator may see (PrintVisitorRedaction): no external pair
+        // What a visitor who is not the creator may see (PrintVisitorRedaction): no external pair
         // (it embeds a connector's instance id), none of the owner's spool data, and no project
-        // they could not open. Done here, before the controller caches the page, because a
+        // they could not open. The caller's own list is their workspace's prints, every one of
+        // which they may read in full; only a private project from another workspace (a legacy
+        // row) is hidden there. Done here, before the controller caches the page, because a
         // cached page is shared and read-only. The cache key includes the caller, so each
         // caller's page is its own: the owner's full page and a visitor's redacted one never
         // share an entry.
         var projectById = prints.Where(p => p.Project != null).ToDictionary(p => p.Id, p => p.Project!);
-        foreach (var dto in dtos.Where(d => d.CreatedByUserId != currentUserId))
+        if (ownView)
+        {
+            foreach (var dto in dtos)
+            {
+                if (projectById.TryGetValue(dto.Id, out var project)
+                    && !Project.IsViewableByNonOwner(project.ViewStatus)
+                    && project.WorkspaceId != activeWorkspaceId)
+                {
+                    dto.ProjectId = null;
+                    dto.ProjectName = null;
+                }
+            }
+        }
+        var visitor = !ownView && currentUserId is { } visitorId
+            ? await workspaceCallers.ForUserAsync(visitorId, null, CancellationToken.None)
+            : null;
+        foreach (var dto in dtos.Where(d => !ownView && d.CreatedByUserId != currentUserId))
         {
             dto.ExternalSource = null;
             dto.ExternalId = null;
             PrintVisitorRedaction.RedactFilamentUsage(dto.FilamentUsage);
 
             if (projectById.TryGetValue(dto.Id, out var project)
-                && PrintVisitorRedaction.HidesProject(project.ViewStatus, project.CreatedById, currentUserId))
+                && PrintVisitorRedaction.HidesProject(project.ViewStatus, project.WorkspaceId, visitor))
             {
                 dto.ProjectId = null;
                 dto.ProjectName = null;
@@ -632,10 +660,10 @@ public sealed class PrintService(
             pagingRequest.PageSize);
     }
 
-    public async Task<List<PrintStatistic>> GetPrintStatisticsForUser(long userId, DateTimeOffset fromDate, DateTimeOffset toDate)
+    public async Task<List<PrintStatistic>> GetPrintStatisticsForWorkspace(long workspaceId, DateTimeOffset fromDate, DateTimeOffset toDate)
     {
         return await context.Prints
-                        .Where(p => p.CreatedById == userId)
+                        .InWorkspace(workspaceId)
                         .Where(p => p.StartDate >= fromDate && p.StartDate <= toDate)
                         .OrderByDescending(p => p.StartDate)
                         .ThenByDescending(p => p.CreatedDate)
@@ -645,10 +673,10 @@ public sealed class PrintService(
                         .ToListAsync();
     }
 
-    public async Task WritePrintReportAsCsvForUser(long userId, Stream destination, CancellationToken cancellationToken = default)
+    public async Task WritePrintReportAsCsvForWorkspace(long workspaceId, Stream destination, CancellationToken cancellationToken = default)
     {
         var prints = context.Prints
-                        .Where(p => p.CreatedById == userId)
+                        .InWorkspace(workspaceId)
                         .OrderByDescending(p => p.StartDate).ThenByDescending(p => p.CreatedDate)
                         .ProjectTo<PrintDetailReport>(mapper.ConfigurationProvider)
                         .AsNoTracking();
@@ -1402,7 +1430,7 @@ public sealed class PrintService(
     private async Task<CreatePrintResult> BuildCreatePrintResult(
         long printId, bool wasReplayed, long userId, CancellationToken ct)
     {
-        var detail = await GetOwnPrintDetailForMcp(userId, printId, ct)
+        var detail = await GetOwnPrintDetailForMcp(await workspaceCallers.ForUserAsync(userId, null, ct), printId, ct)
             ?? throw McpToolException.NotFound("Print not found.");
         return new CreatePrintResult(detail, wasReplayed, await BuildMaterialRemaining(printId, userId, ct));
     }
@@ -1546,7 +1574,7 @@ public sealed class PrintService(
         await context.SaveChangesAsync(ct);
         cacheVersionService.InvalidateUserCache(userId);
 
-        return await GetOwnPrintDetailForMcp(userId, printId, ct)
+        return await GetOwnPrintDetailForMcp(await workspaceCallers.ForUserAsync(userId, null, ct), printId, ct)
             ?? throw McpToolException.NotFound("Print not found.");
     }
 
@@ -2031,11 +2059,13 @@ public sealed class PrintService(
         new((await GetPrintById(id))!, wasReplayed);
 
     public async Task<List<ClaimablePrintDto>> GetClaimablePrints(
-        long userId, long printerId, DateTimeOffset? createdAfter, int limit, CancellationToken ct)
+        long workspaceId, long printerId, DateTimeOffset? createdAfter, int limit, CancellationToken ct)
     {
+        // Any member's Printing print on that printer, in the active workspace: whoever started
+        // it, the connector watching the printer is the one that knows the job.
         var query = context.Prints
-            .Where(p => p.CreatedById == userId
-                && p.PrinterId == printerId
+            .InWorkspace(workspaceId)
+            .Where(p => p.PrinterId == printerId
                 && p.Status == PrintStatus.Printing
                 // A print MCP create_print made carries its idempotency key as the pair, so it is
                 // excluded too: claiming it would break that key's replay.
@@ -2663,7 +2693,7 @@ public sealed class PrintService(
     public async Task<PagedList<GroupedFeedItemDto>> GetGroupedFeedAsync(
         int pageNumber,
         int pageSize,
-        long userId,
+        long workspaceId,
         string? searchText = null,
         IEnumerable<long>? filterByPrinterIds = null,
         IEnumerable<Guid>? filterByFilamentIds = null,
@@ -2671,7 +2701,7 @@ public sealed class PrintService(
         SortRequest<PrintSummarySortColumn>? sortRequest = null)
     {
         var query = new GroupedFeedQuery(
-            userId, searchText, filterByPrinterIds?.ToList(), filterByFilamentIds?.ToList(), filterByStatus,
+            workspaceId, searchText, filterByPrinterIds?.ToList(), filterByFilamentIds?.ToList(), filterByStatus,
             sortRequest?.SortColumn, sortRequest?.SortDirection);
         var order = await LoadGroupedFeedOrderAsync(context, query, CancellationToken.None);
         return await GetGroupedFeedPageAsync(order, pageNumber, pageSize);
@@ -2692,7 +2722,7 @@ public sealed class PrintService(
     internal static async Task<GroupedFeedOrder> LoadGroupedFeedOrderAsync(
         PrintLogContext context, GroupedFeedQuery query, CancellationToken ct)
     {
-        var userId = query.UserId;
+        var workspaceId = query.WorkspaceId;
         var searchText = query.SearchText;
         var filterByStatus = query.Status;
         var printerIdList = query.PrinterIds;
@@ -2707,7 +2737,7 @@ public sealed class PrintService(
         // The non-text filters are shared by both branches; the text search is not, because a
         // print with no project cannot match on a project's name. Build the shared part first.
         IQueryable<Print> baseQuery = context.Prints
-            .Where(p => p.CreatedById == userId);
+            .InWorkspace(workspaceId);
 
         if (filterByStatus.HasValue)
             baseQuery = baseQuery.Where(p => p.Status == filterByStatus.Value);
@@ -2761,7 +2791,7 @@ public sealed class PrintService(
         // Projects: two queries joined in memory to avoid a correlated subquery per row.
         // Intentionally sums ALL project prints (not just filtered) so sort order reflects overall project weight.
         var projectList = await context.Projects
-            .Where(p => p.CreatedById == userId)
+            .InWorkspace(workspaceId)
             .Select(p => new { p.Id, p.CreatedDate, p.Name, p.StartDateOverride })
             .AsNoTracking()
             .ToListAsync(ct);
@@ -2771,7 +2801,7 @@ public sealed class PrintService(
         // The resin in mL (#294) rides along: each row by FilamentProfile.UsageRowMl, as the
         // project pages total it.
         var projectFilamentTotals = await context.PrintFilament
-            .Where(pf => pf.Print.CreatedById == userId && pf.Print.ProjectId != null)
+            .Where(pf => pf.Print.Printer.WorkspaceId == workspaceId && pf.Print.ProjectId != null)
             .Select(ExpressionSplice.With((PrintFilament pf, double mg, double ml) => new { pf.Print.ProjectId, Mg = (long)Math.Round(mg), Ml = ml },
                 FilamentProfile.UsageRowMg, FilamentProfile.UsageRowMl))
             .GroupBy(x => x.ProjectId)
@@ -2798,7 +2828,7 @@ public sealed class PrintService(
         // Two small columns per project-assigned print is the price of not having CI and
         // production disagree about a sort key.
         var projectStartRows = await context.Prints
-            .Where(p => p.CreatedById == userId && p.ProjectId != null && p.StartDate != null)
+            .Where(p => p.Printer.WorkspaceId == workspaceId && p.ProjectId != null && p.StartDate != null)
             .Select(p => new { p.ProjectId, p.StartDate })
             .AsNoTracking()
             .ToListAsync(ct);
@@ -3216,15 +3246,16 @@ public sealed class PrintService(
         public string? Notes { get; init; }
         public double? Milliliters { get; init; }
 
-        public static Expression<Func<PrintFilament, McpUsageRow>> For(long userId) =>
+        public static Expression<Func<PrintFilament, McpUsageRow>> For(IReadOnlyCollection<long> workspaceIds) =>
             ExpressionSplice.With<PrintFilament, double, bool, double, double, McpUsageRow>(
                 (pf, mg, isEstimated, actualMg, estimatedMg) => new McpUsageRow
                 {
-                    // Guard on ownership, not merely on non-null: a corrupt row can point at
-                    // ANOTHER user's spool, and returning its brand/material/colour would leak
-                    // their data. The quantity lives on the caller's own PrintFilament row, so it
-                    // is safe to keep.
-                    Readable = pf.Filament != null && pf.Filament.CreatedById == userId,
+                    // Guard on membership, not merely on non-null: a corrupt row can point at a
+                    // spool in a workspace the caller is not in, and returning its
+                    // brand/material/colour would leak that workspace's data. The quantity lives
+                    // on the print's own PrintFilament row, so it is safe to keep.
+                    Readable = pf.Filament != null && pf.Filament.WorkspaceId != null
+                        && workspaceIds.Contains(pf.Filament.WorkspaceId.Value),
                     FilamentId = pf.FilamentId,
                     // Null-forgiven because this is an EF projection: the null nav is handled
                     // server-side in SQL and never dereferenced in process. The Readable flag

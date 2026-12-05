@@ -151,14 +151,16 @@ public class PrintsController(
         {
             // The injected service is safe here: nothing else shares this computation.
             return await printService.SearchPrintSummary(pagingRequest, searchText, sortRequest, filterByPrinterIds,
-                                                         filterByFilamentIds, statuses, userId, currentUserId, projectIds,
+                                                         filterByFilamentIds, statuses, userId, currentUserId,
+                                                         await ActiveWorkspaceIdAsync(viewerIsOwner), projectIds,
                                                          fromDate, toDate);
         }
 
         // The owner's own list is workspace data; a visitor's view of someone's public prints
         // stays on that user's version.
-        var version = viewerIsOwner && currentUserId is { } ownerId
-            ? cacheVersionService.WorkspaceAndUserVersion((await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!.ActiveWorkspaceId, ownerId)
+        var activeWorkspaceId = await ActiveWorkspaceIdAsync(viewerIsOwner);
+        var version = viewerIsOwner && currentUserId is { } ownerId && activeWorkspaceId is { } workspaceId
+            ? cacheVersionService.WorkspaceAndUserVersion(workspaceId, ownerId)
             : cacheVersionService.GetUserCacheVersion(targetUserId);
         var cacheKey = GenerateCacheKey(targetUserId, currentUserId, version, pagingRequest, searchText,
                                         filterByPrinterIds, filterByFilamentIds, sortRequest, statuses, projectIds,
@@ -183,12 +185,21 @@ public class PrintsController(
             ct => computation.RunAsync(
                 (services, _) => services.GetRequiredService<IPrintService>()
                     .SearchPrintSummary(pagingRequest, searchText, sortRequest, filterByPrinterIds,
-                                        filterByFilamentIds, statuses, userId, currentUserId, projectIds,
-                                        fromDate, toDate),
+                                        filterByFilamentIds, statuses, userId, currentUserId, activeWorkspaceId,
+                                        projectIds, fromDate, toDate),
                 ct),
             SummaryCacheOptions,
             cancellationToken: HttpContext.RequestAborted);
     }
+
+    /// <summary>
+    /// The caller's active workspace when the summary is their own list (it lists that
+    /// workspace), else null: a visitor's view of someone's public prints has no workspace.
+    /// </summary>
+    private async Task<long?> ActiveWorkspaceIdAsync(bool viewerIsOwner) =>
+        viewerIsOwner && await workspaceContext.GetCallerAsync(HttpContext.RequestAborted) is { } caller
+            ? caller.ActiveWorkspaceId
+            : null;
 
     private static readonly HybridCacheEntryOptions SummaryCacheOptions = new()
     {
@@ -213,7 +224,8 @@ public class PrintsController(
             return Unauthorized();
         }
 
-        var printStats = await printService.GetPrintStatisticsForUser(userId.Value, fromDate, toDate);
+        var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
+        var printStats = await printService.GetPrintStatisticsForWorkspace(caller.ActiveWorkspaceId, fromDate, toDate);
 
         return printStats;
     }
@@ -240,8 +252,9 @@ public class PrintsController(
         if (!userId.HasValue)
             return Unauthorized();
 
+        var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
         var query = new GroupedFeedQuery(
-            userId.Value, searchText, filterByPrinterIds?.ToList(), filterByFilamentIds?.ToList(), filterByStatus,
+            caller.ActiveWorkspaceId, searchText, filterByPrinterIds?.ToList(), filterByFilamentIds?.ToList(), filterByStatus,
             sortRequest?.SortColumn, sortRequest?.SortDirection);
 
         // The order, not the page, is what is cached (#309). Building it reads every print the
@@ -250,7 +263,6 @@ public class PrintsController(
         // version, so any write that changes the feed starts a new entry, exactly as for the
         // summaries. The factory runs on CachedComputation's scope with HybridCache's token: see
         // CachedComputation.
-        var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
         var order = await cache.GetOrCreateAsync(
             GroupedFeedCacheKey(query, cacheVersionService.WorkspaceAndUserVersion(caller.ActiveWorkspaceId, userId.Value)),
             (computation, query),
@@ -277,7 +289,7 @@ public class PrintsController(
 
         return string.Join(":",
             "grouped_feed_order",
-            query.UserId.ToString(CultureInfo.InvariantCulture),
+            query.WorkspaceId.ToString(CultureInfo.InvariantCulture),
             version,
             query.Status is { } status ? ((int)status).ToString(CultureInfo.InvariantCulture) : "",
             query.SortColumn is { } column ? ((int)column).ToString(CultureInfo.InvariantCulture) : "",
@@ -340,14 +352,14 @@ public class PrintsController(
         // properly is a behaviour change, tracked in #57.
         printDetailDto!.Comments = printDetailDto.Comments!.OrderBy(c => c.CreatedDate).ToList();
 
-        // This endpoint serves public and unlisted prints to anyone, so a reader who is not the
-        // creator gets what the public print page shows (PrintVisitorRedaction): no external pair
-        // (it embeds a connector's instance id), none of the owner's spool data, and no id of a
-        // project they could not open, which GET /api/Projects/{id} would confirm with its 403.
-        // The creator keeps everything, through any credential: the bridge reads its own prints'
-        // filamentUsage and filament ids here with a device token.
-        var viewerId = User.GetUserId();
-        if (viewerId != print.CreatedById)
+        // This endpoint serves public and unlisted prints to anyone, so a reader outside the
+        // print's workspace gets what the public print page shows (PrintVisitorRedaction): no
+        // external pair (it embeds a connector's instance id), none of the workspace's spool
+        // data, and no id of a project they could not open, which GET /api/Projects/{id} would
+        // confirm with its 403. The workspace's members keep everything, through any credential:
+        // the bridge reads its own prints' filamentUsage and filament ids here with a device token.
+        var viewer = await workspaceContext.GetCallerAsync(HttpContext.RequestAborted);
+        if (viewer is null || !viewer.IsMember(print.Printer.WorkspaceId))
         {
             printDetailDto.ExternalSource = null;
             printDetailDto.ExternalId = null;
@@ -358,11 +370,11 @@ public class PrintsController(
             {
                 var project = await context.Projects
                     .Where(p => p.Id == projectId)
-                    .Select(p => new { p.ViewStatus, p.CreatedById })
+                    .Select(p => new { p.ViewStatus, p.WorkspaceId })
                     .AsNoTracking()
                     .FirstOrDefaultAsync();
 
-                if (project is null || PrintVisitorRedaction.HidesProject(project.ViewStatus, project.CreatedById, viewerId))
+                if (project is null || PrintVisitorRedaction.HidesProject(project.ViewStatus, project.WorkspaceId, viewer))
                 {
                     printDetailDto.ProjectId = null;
                 }
@@ -447,7 +459,8 @@ public class PrintsController(
         Response.ContentType = "application/octet-stream";
         Response.Headers.ContentDisposition = contentDisposition.ToString();
 
-        await printService.WritePrintReportAsCsvForUser(currentUserId.Value, Response.Body, cancellationToken);
+        var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
+        await printService.WritePrintReportAsCsvForWorkspace(caller.ActiveWorkspaceId, Response.Body, cancellationToken);
 
         return new EmptyResult();
     }
@@ -706,12 +719,12 @@ public class PrintsController(
         [FromQuery, Range(1, 100)] int limit = 20,
         CancellationToken cancellationToken = default)
     {
-        if (User.GetUserId() is not { } userId)
+        if (await workspaceContext.GetCallerAsync(cancellationToken) is not { } caller)
         {
             return Unauthorized();
         }
 
-        return await printService.GetClaimablePrints(userId, printerId, createdAfter, limit, cancellationToken);
+        return await printService.GetClaimablePrints(caller.ActiveWorkspaceId, printerId, createdAfter, limit, cancellationToken);
     }
 
     /// <summary>
@@ -1313,7 +1326,7 @@ public class PrintsController(
                 pi.ContentType,
                 ThumbnailPath = pi.ThumbnailFile != null ? pi.ThumbnailFile.Path : null,
                 PrintViewStatus = pi.Print.ViewStatus,
-                PrintCreatedById = pi.Print.CreatedById
+                WorkspaceId = pi.Print.Printer.WorkspaceId,
             })
             .AsNoTracking()
             .SingleOrDefaultAsync(HttpContext.RequestAborted);
@@ -1324,8 +1337,7 @@ public class PrintsController(
         }
 
         var isPrivate = imageData.PrintViewStatus == Print.PrintViewStatus.Private;
-        var userId = User.GetUserId();
-        if (isPrivate && (!userId.HasValue || userId.Value != imageData.PrintCreatedById))
+        if (isPrivate && !await IsMemberOfAsync(imageData.WorkspaceId))
         {
             return Forbid();
         }
@@ -1924,7 +1936,7 @@ public class PrintsController(
         // Load minimal print data needed to check visibility — mirrors the GetImage pattern.
         var printData = await context.Prints
             .Where(p => p.Id == id)
-            .Select(p => new { p.ViewStatus, p.CreatedById })
+            .Select(p => new { p.ViewStatus, p.Printer.WorkspaceId })
             .AsNoTracking()
             .SingleOrDefaultAsync();
 
@@ -1933,9 +1945,7 @@ public class PrintsController(
             return NotFound();
         }
 
-        var userId = User.GetUserId();
-        if (printData.ViewStatus == Print.PrintViewStatus.Private &&
-            (!userId.HasValue || userId.Value != printData.CreatedById))
+        if (printData.ViewStatus == Print.PrintViewStatus.Private && !await IsMemberOfAsync(printData.WorkspaceId))
         {
             return Forbid();
         }
@@ -2007,6 +2017,10 @@ public class PrintsController(
     /// </summary>
     /// <param name="print"></param>
     /// <returns></returns>
+    /// <summary>Whether the signed-in caller belongs to the workspace; false for a visitor.</summary>
+    private async Task<bool> IsMemberOfAsync(long? workspaceId) =>
+        await workspaceContext.GetCallerAsync(HttpContext.RequestAborted) is { } caller && caller.IsMember(workspaceId);
+
     private async Task<bool> CanViewPrint(Print print)
     {
         var authorizationResult = await authorizationService

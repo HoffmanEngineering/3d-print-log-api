@@ -406,11 +406,11 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
 
             // MCP: search_prints, get_print, get_print_summary.
             var prints = sp.GetRequiredService<IPrintService>();
-            var search = await prints.SearchOwnPrintsForMcp(user.Id, 1, 25, null, null, null, null, null, null, Ct);
+            var search = await prints.SearchOwnPrintsForMcp(TestCallers.For(sp, user.Id), 1, 25, null, null, null, null, null, null, Ct);
             Assert.Equal(3, search.Items.Count);
             Assert.All(search.Items, i => Assert.Equal(totalById[i.Id] / 1000.0, i.MaterialUsedGrams, 3));
 
-            var detail = (await prints.GetOwnPrintDetailForMcp(user.Id, standaloneId, Ct))!;
+            var detail = (await prints.GetOwnPrintDetailForMcp(TestCallers.For(sp, user.Id), standaloneId, Ct))!;
             Assert.Equal(standaloneMg / 1000.0, detail.MaterialUsedGrams, 3);
             Assert.Equal(standaloneMg / 1000.0, detail.ReturnedMaterialsUsedGrams, 3);
             // The length row's actual wins over its estimate, so it is not an estimate.
@@ -420,7 +420,7 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
             Assert.Equal(lengthMg / 1000.0, lengthRow.ActualGrams!.Value, 3);
             Assert.Single(detail.MaterialsUsed, m => m.IsEstimated);
 
-            var summary = await sp.GetRequiredService<IMcpStatisticsService>().GetPrintSummaryForMcp(user.Id, null, null, null, Ct);
+            var summary = await sp.GetRequiredService<IMcpStatisticsService>().GetPrintSummaryForMcp(TestCallers.For(sp, user.Id), null, null, null, Ct);
             Assert.Equal(everythingMg / 1000.0, summary.Filtered.MaterialUsedGrams, 3);
 
             // Achievements: the canonical material over successful prints.
@@ -526,15 +526,15 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
             var sp = scope.ServiceProvider;
             var prints = sp.GetRequiredService<IPrintService>();
 
-            var detail = (await prints.GetOwnPrintDetailForMcp(user.Id, printId, Ct))!;
+            var detail = (await prints.GetOwnPrintDetailForMcp(TestCallers.For(sp, user.Id), printId, Ct))!;
             Assert.All(detail.MaterialsUsed, m => Assert.Equal(1.0, m.Grams, 3));
             Assert.Equal(2.0, detail.ReturnedMaterialsUsedGrams, 3);
             Assert.Equal(2.0, detail.MaterialUsedGrams, 3);
 
-            var search = await prints.SearchOwnPrintsForMcp(user.Id, 1, 25, null, null, null, null, null, null, Ct);
+            var search = await prints.SearchOwnPrintsForMcp(TestCallers.For(sp, user.Id), 1, 25, null, null, null, null, null, null, Ct);
             Assert.Equal(2.0, search.Items.Single().MaterialUsedGrams, 3);
 
-            var summary = await sp.GetRequiredService<IMcpStatisticsService>().GetPrintSummaryForMcp(user.Id, null, null, null, Ct);
+            var summary = await sp.GetRequiredService<IMcpStatisticsService>().GetPrintSummaryForMcp(TestCallers.For(sp, user.Id), null, null, null, Ct);
             Assert.Equal(2.0, summary.Filtered.MaterialUsedGrams, 3);
 
             var overview = await sp.GetRequiredService<IAnalyticsService>().GetOverview(user.Id, window, Ct);

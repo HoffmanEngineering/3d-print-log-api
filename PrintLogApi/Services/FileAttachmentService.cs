@@ -4,6 +4,7 @@ using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Print;
 using FileModel = PrintLogApi.Models.File;
 using PrintLogApi.Services.PlanLimits;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
@@ -11,7 +12,8 @@ public class FileAttachmentService(
     PrintLogContext context,
     IMediaStorageQuotaService quota,
     IBlobStorageService blobStorageService,
-    IPlanLimits planLimits) : IFileAttachmentService
+    IPlanLimits planLimits,
+    IWorkspaceCallers workspaceCallers) : IFileAttachmentService
 {
     private const string AttachmentContainer = "printattachments";
     private const long MaxFileSizeBytes = 200L * 1024 * 1024; // 200MB
@@ -140,14 +142,16 @@ public class FileAttachmentService(
         var attachment = await context.PrintAttachments
             .Include(pa => pa.File)
             .Include(pa => pa.Print)
+                .ThenInclude(p => p.Printer)
             .Where(pa => pa.Id == fileId && pa.PrintId == printId)
             .SingleOrDefaultAsync()
             ?? throw new NotFoundException($"File {fileId} not found on print {printId}.");
 
-        // Allow download if: owner, or AllowFileDownloads is true
-        bool isOwner = userId.HasValue && attachment.Print.CreatedById == userId;
+        // Allow download if: a member of the print's workspace, or AllowFileDownloads is true
+        bool isOwner = userId is { } viewerId
+            && (await workspaceCallers.ForUserAsync(viewerId, null, CancellationToken.None)).IsMember(attachment.Print.Printer.WorkspaceId);
 
-        // Private prints are only accessible to their owner
+        // Private prints are only accessible to their workspace's members
         if (attachment.Print.ViewStatus == Print.PrintViewStatus.Private && !isOwner)
             throw new ForbiddenException("This print is private.");
 

@@ -5,9 +5,12 @@ using PrintLogApi.Models.SortEnums;
 
 namespace PrintLogApi.Services;
 
-/// <summary>What selects and orders the grouped feed: everything but the page.</summary>
+/// <summary>
+/// What selects and orders the grouped feed: everything but the page. The feed is a workspace's
+/// prints and projects.
+/// </summary>
 public sealed record GroupedFeedQuery(
-    long UserId,
+    long WorkspaceId,
     string? SearchText,
     IReadOnlyList<long>? PrinterIds,
     IReadOnlyList<Guid>? FilamentIds,

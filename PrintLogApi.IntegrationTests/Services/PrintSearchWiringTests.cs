@@ -8,6 +8,7 @@ using PrintLogApi.Models.SortEnums;
 using PrintLogApi.Services;
 using Xunit;
 using PrintLogApi.Workspaces;
+using PrintLogApi.IntegrationTests.Workspaces;
 
 namespace PrintLogApi.IntegrationTests.Services;
 
@@ -57,6 +58,12 @@ public class PrintSearchWiringTests : IClassFixture<CustomWebApplicationFactory>
     /// already use, for the same reason: the interceptor must attach without changing how the
     /// application registers its context.
     /// </summary>
+    private long TestUserWorkspaceId()
+    {
+        using var scope = _factory.Services.CreateScope();
+        return TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId).PersonalWorkspaceId;
+    }
+
     private (PrintService Service, CommandRecorder Recorder) RecordingService()
     {
         var scope = _factory.Services.CreateScope();
@@ -120,7 +127,8 @@ public class PrintSearchWiringTests : IClassFixture<CustomWebApplicationFactory>
             filterByFilamentIds: null,
             statuses: null,
             userId: IntegrationTestSeeder.TestUserId,
-            currentUserId: IntegrationTestSeeder.TestUserId);
+            currentUserId: IntegrationTestSeeder.TestUserId,
+            activeWorkspaceId: TestUserWorkspaceId());
 
         AssertEverySearchStatementIsCollated(recorder);
     }
@@ -133,7 +141,7 @@ public class PrintSearchWiringTests : IClassFixture<CustomWebApplicationFactory>
         await service.GetGroupedFeedAsync(
             pageNumber: 1,
             pageSize: 25,
-            userId: IntegrationTestSeeder.TestUserId,
+            workspaceId: TestUserWorkspaceId(),
             searchText: "needle");
 
         // Both branches — the project-assigned query and the standalone one — reach this via

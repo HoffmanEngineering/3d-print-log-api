@@ -36,7 +36,7 @@ public class PrintLogReadTools(
     public string Ping([Description("Any string")] string message) => $"pong: {message}";
 
     [McpServerTool(Title = "Search Prints", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description(
-        "Search your own 3D prints. Use 'query' to find a print by name — it is a " +
+        "Search the 3D prints in your active workspace. Use 'query' to find a print by name — it is a " +
         "case-insensitive substring match over the print title AND its project name, so 'bench' " +
         "finds 'Dual Color 3D Benchy'. Other optional filters: status, printer id, material id, " +
         "and an inclusive UTC start-date range. Results are paginated (default 25, max 100 per " +
@@ -45,7 +45,7 @@ public class PrintLogReadTools(
         "rather than a measured print time: say so rather than stating it as fact. A null " +
         "'durationSeconds' means no duration was ever recorded — say that, do not report it as " +
         "zero. 'materialIsEstimated' works the same way for filament weight.")]
-    public Task<McpPage<PrintListItem>> SearchPrints(
+    public async Task<McpPage<PrintListItem>> SearchPrints(
         [Description("Optional text search over the print title and its project name. Case-insensitive substring.")] string? query = null,
         [Description("Optional print status filter. A finished print is Success, or PartialSuccess if it completed with defects: when the user asks what they 'finished' or 'completed', say which of the two you counted rather than silently picking one.")] Print.PrintStatus? status = null,
         [Description("Optional printer id filter.")] long? printerId = null,
@@ -56,7 +56,6 @@ public class PrintLogReadTools(
         [Description("Page size (default 25, max 100).")] int? pageSize = null,
         CancellationToken ct = default)
     {
-        var userId = CurrentUserId;
         var validPage = McpPaging.RequirePage(page);
         var validPageSize = McpPaging.ClampPageSize(pageSize);
 
@@ -67,15 +66,15 @@ public class PrintLogReadTools(
             (normalizedFrom, normalizedTo) = McpValidation.RequireUtcRange(from.Value, to.Value);
         }
 
-        return printService.SearchOwnPrintsForMcp(
-            userId, validPage, validPageSize, status, printerId, materialId,
+        return await printService.SearchOwnPrintsForMcp(
+            await CallerAsync(ct), validPage, validPageSize, status, printerId, materialId,
             normalizedFrom, normalizedTo, query, ct);
     }
 
     [McpServerTool(Title = "Get Print", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description(
-        "Get the details of one of your own prints by id, including a per-material breakdown of " +
-        "what it used. Only the print's creator can read it; any other id (including public " +
-        "prints owned by someone else) returns not found. Weights are grams, durations are " +
+        "Get the details of a print in one of your workspaces by id, including a per-material " +
+        "breakdown of what it used. Any other id (including public prints in someone else's " +
+        "workspace) returns not found. Weights are grams, durations are " +
         "seconds. A material row recorded by volume (resin) also carries 'milliliters', the " +
         "same amount in the unit the user measures the bottle in: report resin in mL. Slicer settings are NOT structured fields, but prints imported through a " +
         "slicer integration carry a settings summary in 'notes' (layer height, line width, " +
@@ -89,8 +88,7 @@ public class PrintLogReadTools(
         [Description("The print id.")] long id,
         CancellationToken ct = default)
     {
-        var userId = CurrentUserId;
-        var result = await printService.GetOwnPrintDetailForMcp(userId, id, ct);
+        var result = await printService.GetOwnPrintDetailForMcp(await CallerAsync(ct), id, ct);
         return result ?? throw McpToolException.NotFound("Print not found.");
     }
 
@@ -166,7 +164,7 @@ public class PrintLogReadTools(
     }
 
     [McpServerTool(Title = "Get Printer Stats", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description(
-        "Get per-printer statistics for your own prints: print counts, success/failure counts, " +
+        "Get per-printer statistics for the prints in your active workspace: print counts, success/failure counts, " +
         "success rate percent, and total print time in seconds. Omit 'from' and 'to' for all-time " +
         "statistics; an explicit range is inclusive UTC and at most 366 days, and excludes prints " +
         "with no start date. Only printers with prints in scope are included. Paginated " +
@@ -175,7 +173,7 @@ public class PrintLogReadTools(
         "estimate. 'printsWithEstimatedDuration' says how many prints for that printer were " +
         "estimated rather than measured: when it is non-zero, present the total as approximate " +
         "and say how many were estimates. Never report an estimated total as a measured one.")]
-    public Task<McpPage<PrinterStatsItem>> GetPrinterStats(
+    public async Task<McpPage<PrinterStatsItem>> GetPrinterStats(
         [Description("Optional inclusive start of the UTC range. Omit with 'to' for all-time.")] DateTimeOffset? from = null,
         [Description("Optional inclusive end of the UTC range (at most 366 days after 'from').")] DateTimeOffset? to = null,
         [Description("Optional printer id filter.")] long? printerId = null,
@@ -187,12 +185,12 @@ public class PrintLogReadTools(
         var validPageSize = McpPaging.ClampPageSize(pageSize);
         var (validFrom, validTo) = NormalizeOptionalRange(from, to);
 
-        return statisticsService.GetPrinterStats(
-            CurrentUserId, validFrom, validTo, printerId, validPage, validPageSize, ct);
+        return await statisticsService.GetPrinterStats(
+            await CallerAsync(ct), validFrom, validTo, printerId, validPage, validPageSize, ct);
     }
 
     [McpServerTool(Title = "Get Print Summary", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description(
-        "Summarize your own prints. Omit 'from' and 'to' for all-time totals, which INCLUDE " +
+        "Summarize the prints in your active workspace. Omit 'from' and 'to' for all-time totals, which INCLUDE " +
         "prints that have no start date (reported separately under 'undated', so that all-time " +
         "equals the sum of any exhaustive set of date ranges plus 'undated'). An explicit range " +
         "is inclusive UTC and at most 366 days. The optional status filter scopes the 'filtered' " +
@@ -206,7 +204,7 @@ public class PrintLogReadTools(
         "'materialUsedMilliliters' is the resin in scope, counted only from usage recorded as a " +
         "volume; 'materialUsedGrams' includes that resin too, by density. Report resin in " +
         "milliliters and never add the two figures.")]
-    public Task<PrintSummaryResult> GetPrintSummary(
+    public async Task<PrintSummaryResult> GetPrintSummary(
         [Description("Optional inclusive start of the UTC range. Omit with 'to' for all-time.")] DateTimeOffset? from = null,
         [Description("Optional inclusive end of the UTC range (at most 366 days after 'from').")] DateTimeOffset? to = null,
         [Description("Optional status filter, e.g. Success. Scopes the 'filtered' metrics. A finished print is Success, or PartialSuccess if it completed with defects: when the user asks how many prints they 'finished' or 'completed', say which of the two you counted rather than silently picking one.")] Print.PrintStatus? status = null,
@@ -214,7 +212,7 @@ public class PrintLogReadTools(
     {
         var (validFrom, validTo) = NormalizeOptionalRange(from, to);
 
-        return statisticsService.GetPrintSummaryForMcp(CurrentUserId, validFrom, validTo, status, ct);
+        return await statisticsService.GetPrintSummaryForMcp(await CallerAsync(ct), validFrom, validTo, status, ct);
     }
 
     [McpServerTool(Title = "List Printers", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description(
