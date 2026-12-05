@@ -1,8 +1,8 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
-using static PrintLogApi.Models.Print;
 using PrintLogApi.Services.PlanLimits;
+using static PrintLogApi.Models.Print;
 
 namespace PrintLogApi.Services;
 

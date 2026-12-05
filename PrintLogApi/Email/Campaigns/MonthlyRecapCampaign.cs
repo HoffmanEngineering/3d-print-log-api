@@ -7,8 +7,8 @@ using PrintLogApi.Email.Templates;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
-using PrintLogApi.YearRecaps;
 using PrintLogApi.Services.PlanLimits;
+using PrintLogApi.YearRecaps;
 
 namespace PrintLogApi.Email.Campaigns;
 

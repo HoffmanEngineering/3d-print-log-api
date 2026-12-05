@@ -1,5 +1,4 @@
-﻿using System.Net.Http.Json;
-using PrintLogApi.Models;
+﻿using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Printer;
 using PrintLogApi.Services;
 using PrintLogApi.Workspaces;
