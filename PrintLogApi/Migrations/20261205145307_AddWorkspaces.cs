@@ -7,9 +7,11 @@ namespace PrintLogApi.Migrations
 {
     /// <summary>
     /// The workspace schema: the Workspaces and Memberships tables and a nullable WorkspaceId on
-    /// each owned table, with its foreign key. Metadata only, so the schema locks it takes on the
-    /// live tables are short. The WorkspaceId indexes and the backfill are in
-    /// <see cref="BackfillWorkspaces"/>, outside any transaction.
+    /// each owned table, with its foreign key. The column adds are metadata only, but each takes a
+    /// schema lock on its live table, held until this migration commits, and a lock that waits
+    /// behind a slow query holds up that table's other queries meanwhile; release at a quiet hour.
+    /// The WorkspaceId indexes and the backfill are in <see cref="BackfillWorkspaces"/>, outside
+    /// any transaction, so none of them run while these locks are held.
     /// </summary>
     public partial class AddWorkspaces : Migration
     {
