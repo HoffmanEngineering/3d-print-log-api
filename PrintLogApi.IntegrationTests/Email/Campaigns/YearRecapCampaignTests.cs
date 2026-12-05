@@ -227,7 +227,7 @@ public class YearRecapCampaignTests : IClassFixture<CustomWebApplicationFactory>
         var email = await RenderAsync(user.Id);
 
         Assert.NotNull(email);
-        Assert.Equal("Your 2026 in prints: 142 prints, 610 hours", email.Subject);
+        Assert.Equal("Your 2026, sliced: 142 prints, 610 hours", email.Subject);
         Assert.Contains("https://www.3dprintlog.test/year/2026?utm_source=email&utm_medium=email&utm_campaign=year-recap&utm_content=2026", email.Text);
         Assert.Contains("https://www.3dprintlog.test/assets/email/v1/personas/rainbow-maker.png", email.Html);
         Assert.Contains("Rainbow Maker", email.Text);
@@ -244,7 +244,7 @@ public class YearRecapCampaignTests : IClassFixture<CustomWebApplicationFactory>
 
         var email = await RenderAsync(user.Id);
 
-        Assert.Equal("Your 2026 in prints, and what 3D Print Log users made together", email!.Subject);
+        Assert.Equal("Your 2026, sliced, plus what 3D Print Log users made together", email!.Subject);
         Assert.Contains("So far in 2026 you've logged 3 prints and 7h of printing.", email.Text);
         Assert.Contains("Together, 1,234 makers logged 48,210 prints and 190,456 hours of printing, using 3,120 kg of filament.", email.Text);
         Assert.Equal("light", (string?)email.Exposure["variant"]);
@@ -257,7 +257,7 @@ public class YearRecapCampaignTests : IClassFixture<CustomWebApplicationFactory>
 
         var email = await RenderAsync(user.Id);
 
-        Assert.Equal("Your 2026 in prints: 142 prints, 610 hours", email!.Subject);
+        Assert.Equal("Your 2026, sliced: 142 prints, 610 hours", email!.Subject);
         Assert.Contains("Your printers have been quiet since September.", email.Text);
         Assert.Contains("https://www.3dprintlog.test/docs/printlog-bridge?utm_source=email&utm_medium=email&utm_campaign=year-recap&utm_content=2026", email.Text);
         Assert.Equal("quiet", (string?)email.Exposure["variant"]);

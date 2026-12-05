@@ -24,7 +24,7 @@ public sealed record RecapStat(string Value, string Label, string? Change = null
 /// <param name="Cost">Already formatted, or null when nothing could be priced.</param>
 /// <param name="Badges">The badge tiers earned during the month, at most <see cref="MonthlyRecapTemplates.MaxBadges"/>.</param>
 /// <param name="MoreBadgeCount">How many more were earned than <paramref name="Badges"/> shows.</param>
-/// <param name="FinalYearRecap">December's recap only: the link to the user's final Year in Prints, when they have one.</param>
+/// <param name="FinalYearRecap">December's recap only: the link to the user's final year recap (Sliced), when they have one.</param>
 public sealed record MonthlyRecapModel(
     string? Name,
     string MonthName,
@@ -53,7 +53,7 @@ public static class MonthlyRecapTemplates
 {
     public const string CtaLabel = "See your full stats";
 
-    public const string FinalYearLabel = "See your year in prints";
+    public const string FinalYearLabel = "See your year, sliced";
 
     public static string FinalYearLine(FinalYearRecapLink final) => $"Your full {final.Year.ToString(CultureInfo.InvariantCulture)} is ready.";
 

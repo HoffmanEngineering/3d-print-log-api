@@ -3,7 +3,7 @@
 namespace PrintLogApi.Models.DTOs.YearRecaps;
 
 /// <summary>
-/// The signed-in user's Year in Prints. <see cref="IsFinal"/> false means "so far, updated
+/// The signed-in user's year recap ("Sliced"). <see cref="IsFinal"/> false means "so far, updated
 /// nightly". <see cref="Version"/> changes whenever the stats, persona or featured print do; it is
 /// the share images' <c>?v=</c>.
 /// </summary>

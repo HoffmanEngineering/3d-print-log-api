@@ -180,7 +180,7 @@ public class PublicYearRecapTests : IClassFixture<YearRecapClockFactory>
         Assert.Equal("public, max-age=300", response.Headers.CacheControl!.ToString());
         var seo = (await response.Content.ReadFromJsonAsync<SeoMetadataDto>(Ct))!;
         Assert.Equal("recap", seo.Type);
-        Assert.Equal("Ada Lovelace's 2026 in prints | 3D Print Log", seo.Title);
+        Assert.Equal("Ada Lovelace's 2026, sliced | 3D Print Log", seo.Title);
         Assert.Equal($"https://www.3dprintlog.test/recap/2026/{seeded.Slug}", seo.CanonicalUrl);
         Assert.Matches($@"/api/YearRecaps/public/{seeded.Slug}/social-image\?v=\d+$", seo.Image!.Url);
         Assert.Equal(1200, seo.Image.Width);

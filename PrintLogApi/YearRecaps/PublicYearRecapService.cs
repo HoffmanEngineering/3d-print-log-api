@@ -90,7 +90,7 @@ public sealed class PublicYearRecapService(
         var s = recap.Stats;
         var year = recap.Row.Year;
         var persona = PersonaRules.Title(recap.Row.PersonaKey, s.TopMaterial?.Label);
-        var title = $"{recap.DisplayName}'s {year} in prints";
+        var title = $"{recap.DisplayName}'s {year}, sliced";
         var facts = new List<SeoFactDto>
         {
             new() { Label = "Prints", Value = s.PrintCount.ToString("N0", CultureInfo.InvariantCulture) },

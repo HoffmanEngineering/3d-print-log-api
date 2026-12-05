@@ -9,7 +9,7 @@ using PrintLogApi.YearRecaps;
 namespace PrintLogApi.Email.Campaigns;
 
 /// <summary>
-/// "Your 2026 in prints" (spec §12): one email per user with a <see cref="YearRecap"/> snapshot,
+/// "Your 2026, sliced" (spec §12): one email per user with a <see cref="YearRecap"/> snapshot,
 /// sent on the configured date (<see cref="CampaignOptions.SendDate"/>, default Dec 15) at
 /// <see cref="EmailOptions.LocalSendHour"/> in the user's zone. It counts toward the frequency cap
 /// like the monthly recap, under the same preference; <see cref="PrinterSilentCampaign"/> stands

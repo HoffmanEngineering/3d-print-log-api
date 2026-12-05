@@ -1126,7 +1126,7 @@ public class PrintLogContext : DbContext
             .HasIndex(a => new { a.AchievementKey, a.Tier })
             .HasDatabaseName("IX_UserAchievements_Key_Tier");
 
-        // Year in Prints. One snapshot per user per year; the slug is the public page's key, unique
+        // The year recap ("Sliced"). One snapshot per user per year; the slug is the public page's key, unique
         // only where set (most recaps are never published).
         modelBuilder.Entity<YearRecap>().HasKey(r => new { r.UserId, r.Year });
         modelBuilder.Entity<YearRecap>()

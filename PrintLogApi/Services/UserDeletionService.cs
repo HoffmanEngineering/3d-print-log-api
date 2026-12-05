@@ -760,7 +760,7 @@ public class UserDeletionService : IUserDeletionService
     }
 
     /// <summary>
-    /// The user's rendered Year in Prints share images. Their names hold a hash of what they show,
+    /// The user's rendered year recap share images. Their names hold a hash of what they show,
     /// so they are found by the <c>{userId}/</c> prefix (listed by the storage service, not the
     /// whole container) rather than from a row. Best effort, as for the other blobs: a failure is
     /// logged and the deletion carries on.
