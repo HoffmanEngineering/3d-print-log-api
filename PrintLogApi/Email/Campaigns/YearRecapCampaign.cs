@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using PrintLogApi.Email.Templates;
 using PrintLogApi.Models;
+using PrintLogApi.Services.PlanLimits;
 using PrintLogApi.YearRecaps;
 
 namespace PrintLogApi.Email.Campaigns;
@@ -166,7 +167,7 @@ public sealed class YearRecapCampaign(
             RecapUrl: Link($"/year/{year.ToString(CultureInfo.InvariantCulture)}"),
             ConnectUrl: variant == YearRecapVariant.Quiet ? Link(ConnectPath) : null);
 
-        var isPro = await db.Subscriptions.AnyAsync(s => s.UserId == row.UserId && s.Status == SubscriptionStatus.Active, ct);
+        var isPro = await PlanLimits.ForUserAsync(db, row.UserId, ct) == PlanTier.Pro;
         var (footer, _) = footers.Create(row.UserId, PreferenceSettingTypeId, FooterReason, isPro ? SupporterLine.Thanks : SupporterLine.Ask);
         var (html, text) = await YearRecapTemplates.RenderAsync(renderer, model, footer);
         var exposure = new JsonObject

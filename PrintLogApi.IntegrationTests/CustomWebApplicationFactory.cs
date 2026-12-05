@@ -182,7 +182,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Startup>
                     || d.ImplementationType == typeof(global::PrintLogApi.Services.UserDeletion.PendingUserDeletionJob)
                     || d.ImplementationType == typeof(PrinterCatalogSeeder)
                     || d.ImplementationType == typeof(PrinterPopularityJob)
-                    || d.ImplementationType == typeof(global::PrintLogApi.YearRecaps.YearRecapJob))).ToList())
+                    || d.ImplementationType == typeof(global::PrintLogApi.YearRecaps.YearRecapJob)
+                    || d.ImplementationType == typeof(global::PrintLogApi.Workspaces.WorkspaceCatchUpService))).ToList())
             {
                 services.Remove(worker);
             }

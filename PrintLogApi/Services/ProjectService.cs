@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Project;
+using PrintLogApi.Services.PlanLimits;
 
 namespace PrintLogApi.Services;
 
@@ -12,7 +13,8 @@ public class ProjectService(
     IBlobStorageService blobStorageService,
     ICacheVersionService cacheVersionService,
     IImageProcessingService imageProcessing,
-    IProcessedImageWriter imageWriter) : IProjectService
+    IProcessedImageWriter imageWriter,
+    IPlanLimits planLimits) : IProjectService
 {
     public async Task<Mcp.McpPage<Mcp.ProjectListItem>> ListProjectsForMcp(
         long userId, int page, int pageSize, string? search, Project.ProjectStatus? status, System.Threading.CancellationToken ct)
@@ -497,7 +499,7 @@ public class ProjectService(
         // The per-project cap, checked before decoding and before anything reaches storage. A
         // project already past it (one made before the cap, or by a Pro user who later lapsed)
         // keeps its images; it only stops taking new ones until it is below the cap again.
-        var maxImages = await GetMaxImagesPerProject(userId);
+        var maxImages = PlanLimitValues.For(await planLimits.ForResourceAsync(project.WorkspaceId, project.CreatedById, CancellationToken.None)).MaxImages;
         var imageCount = await context.ProjectImages.CountAsync(pi => pi.ProjectId == projectId);
         if (imageCount >= maxImages)
             throw new BadRequestException($"Maximum of {maxImages} images per project allowed");
@@ -536,22 +538,6 @@ public class ProjectService(
             await imageWriter.DeleteBlobsQuietlyAsync(BlobContainers.ProjectImages, uploadedBlobNames);
             throw;
         }
-    }
-
-    /// <summary>
-    /// The per-tier image cap, shared with prints, printers and filaments. The same direct query
-    /// as <see cref="PrintService.GetMaxImagesPerPrint"/>: there is no IsPro helper to call.
-    /// </summary>
-    public async Task<int> GetMaxImagesPerProject(long userId)
-    {
-        var subscription = await context.Subscriptions
-            .Where(s => s.UserId == userId)
-            .AsNoTracking()
-            .SingleOrDefaultAsync();
-
-        return subscription?.Status == SubscriptionStatus.Active
-            ? SubscriptionLimits.ProMaxImages
-            : SubscriptionLimits.FreeMaxImages;
     }
 
     public async Task DeleteImageAsync(Guid projectId, int imageId, long userId)

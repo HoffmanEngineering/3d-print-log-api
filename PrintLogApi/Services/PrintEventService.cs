@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
+using PrintLogApi.Services.PlanLimits;
 using static PrintLogApi.Models.Print;
 
 namespace PrintLogApi.Services;
@@ -15,6 +16,7 @@ public class PrintEventService(
     IProcessedImageWriter imageWriter,
     ICacheVersionService cacheVersionService,
     TimeProvider clock,
+    IPlanLimits planLimits,
     ILogger<PrintEventService> logger) : IPrintEventService
 {
     private const string printImageContainerName = BlobContainers.PrintImages;
@@ -102,7 +104,7 @@ public class PrintEventService(
         context.Prints.Add(print);
 
         StoredSnapshot? snapshot = null;
-        if (started.Snapshot is not null && await printService.GetMaxImagesPerPrint(started.UserId) > 0)
+        if (started.Snapshot is not null && PlanLimitValues.For(await planLimits.ForResourceAsync(printer.WorkspaceId, printer.UserId, CancellationToken.None)).MaxImages > 0)
         {
             // A new print has no images yet, so this one is first and the default.
             snapshot = await AddSnapshot(print, started.Snapshot, started.UserId, displayOrder: 0);
@@ -259,7 +261,7 @@ public class PrintEventService(
         StoredSnapshot? snapshot = null;
         if (finished.Snapshot is not null)
         {
-            var maxImages = await printService.GetMaxImagesPerPrint(finished.UserId);
+            var maxImages = PlanLimitValues.For(await planLimits.ForResourceAsync(print.Printer.WorkspaceId, print.Printer.UserId, CancellationToken.None)).MaxImages;
             var existingImageCount = await context.PrintImages.CountAsync(pi => pi.PrintId == print.Id);
             if (existingImageCount < maxImages)
             {

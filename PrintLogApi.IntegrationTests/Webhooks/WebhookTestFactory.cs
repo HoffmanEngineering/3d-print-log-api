@@ -95,6 +95,9 @@ public class WebhookTestFactory : CustomWebApplicationFactory
             ViewStatus = User.ProfileViewStatus.Private,
         };
         db.Users.Add(user);
+        // As sign-up does. Without it the first owned row creates the workspace lazily, and the
+        // race tests' two contexts would both try to.
+        global::PrintLogApi.Workspaces.PersonalWorkspaces.AddFor(db, user);
         await db.SaveChangesAsync();
         if (pro)
         {

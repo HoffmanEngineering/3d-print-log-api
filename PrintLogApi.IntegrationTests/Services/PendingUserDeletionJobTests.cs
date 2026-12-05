@@ -474,13 +474,17 @@ public class PendingUserDeletionJobTests(CustomWebApplicationFactory factory) : 
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            // Due time first, then visible. WaitForTimersAsync returns as soon as the timer is in
+            // the list, so a timer added before its due time was set could be passed over by the
+            // test's next Advance (DueAt still null) and then scheduled from the advanced clock,
+            // past the advance meant to fire it: "The job did not run a 1. time."
             var timer = new ManualTimer(this, callback, state);
+            timer.Change(dueTime, period);
             lock (_gate)
             {
                 _timers.Add(timer);
             }
 
-            timer.Change(dueTime, period);
             return timer;
         }
 

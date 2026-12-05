@@ -2,6 +2,7 @@
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Subscription;
 using PrintLogApi.Services;
+using PrintLogApi.Workspaces;
 using SkiaSharp;
 using Xunit;
 
@@ -64,7 +65,8 @@ public class MediaStorageQuotaTests(CustomWebApplicationFactory factory)
             .Select(u => u.Id)
             .FirstAsync(ct);
 
-        var before = await quota.GetUsedBytesAsync(userId, ct);
+        var workspace = await PersonalWorkspaces.GetOrCreateAsync(context, userId, ct);
+        var before = await quota.GetUsedBytesAsync(workspace, ct);
 
         var printer = await CreatePrinterAsync(context, userId, ct);
         using var png = MakePng(120, 120);
@@ -76,14 +78,14 @@ public class MediaStorageQuotaTests(CustomWebApplicationFactory factory)
             .Select(pi => pi.File.Size + (pi.ThumbnailFile != null ? pi.ThumbnailFile.Size : 0L))
             .SingleAsync(ct);
 
-        Assert.Equal(before + stored, await quota.GetUsedBytesAsync(userId, ct));
+        Assert.Equal(before + stored, await quota.GetUsedBytesAsync(workspace, ct));
     }
 
     [Fact]
-    public async Task GetUsedBytes_CountsForeignUploadsOntoTheOwnerNotTheUploader()
+    public async Task GetUsedBytes_CountsForeignUploadsOntoTheWorkspaceNotTheUploader()
     {
-        // CreatedById records the uploader. Charging the uploader would let a user park
-        // bytes on someone else's ledger.
+        // CreatedById records the uploader. Charging the uploader's workspace would let a user
+        // park bytes on someone else's ledger.
         var ct = TestContext.Current.CancellationToken;
         using var scope = _factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
@@ -101,13 +103,14 @@ public class MediaStorageQuotaTests(CustomWebApplicationFactory factory)
         using var png = MakePng(120, 120);
         var image = await images.AddImageAsync(printer.Id, png, owner, ct);
 
-        var otherBefore = await quota.GetUsedBytesAsync(other, ct);
+        var otherWorkspace = await PersonalWorkspaces.GetOrCreateAsync(context, other, ct);
+        var otherBefore = await quota.GetUsedBytesAsync(otherWorkspace, ct);
 
         var tracked = await context.PrinterImages.SingleAsync(pi => pi.Id == image.Id, ct);
         tracked.CreatedById = other;
         await context.SaveChangesAsync(ct);
 
-        Assert.Equal(otherBefore, await quota.GetUsedBytesAsync(other, ct));
+        Assert.Equal(otherBefore, await quota.GetUsedBytesAsync(otherWorkspace, ct));
     }
 
     [Fact]
@@ -132,6 +135,7 @@ public class MediaStorageQuotaTests(CustomWebApplicationFactory factory)
         resp.EnsureSuccessStatusCode();
         var dto = (await resp.Content.ReadFromJsonAsync<SubscriptionDto>(ct))!;
 
-        Assert.Equal(await quota.GetUsedBytesAsync(userId, ct), dto.UsedFileStorageBytes);
+        var workspace = await PersonalWorkspaces.GetOrCreateAsync(context, userId, ct);
+        Assert.Equal(await quota.GetUsedBytesAsync(workspace, ct), dto.UsedFileStorageBytes);
     }
 }
