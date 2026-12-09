@@ -32,10 +32,51 @@ public static class Type2Layout
         return data[CapabilityOffset + 2] * 8;
     }
 
-    /// <summary>Any static lock bit set (page 2, bytes 2-3): at least one data page is read-only.</summary>
+    /// <summary>
+    /// At least one data page can't be written: a static lock bit (page 2, bytes 2-3), a dynamic
+    /// lock bit, or a password (AUTH0) covering user memory. The last two are found only on an
+    /// NTAG213/215/216, named by the capability container's size byte, and only when the dump
+    /// reaches the configuration pages.
+    /// </summary>
     public static bool IsLocked(byte[] data)
     {
-        return data.Length > StaticLockOffset + 1 && (data[StaticLockOffset] != 0 || data[StaticLockOffset + 1] != 0);
+        if (data.Length > StaticLockOffset + 1 && (data[StaticLockOffset] != 0 || data[StaticLockOffset + 1] != 0))
+        {
+            return true;
+        }
+
+        if (DynamicLockPage(data) is not { } lockPage)
+        {
+            return false;
+        }
+
+        // The dynamic lock page's first three bytes, then CFG0 on the next page: AUTH0 is its
+        // fourth byte, the first page a password guards. Past the last user page means none.
+        var lockOffset = lockPage * PageBytes;
+        if (data.Length >= lockOffset + 3 && data.AsSpan(lockOffset, 3).IndexOfAnyExcept((byte)0) >= 0)
+        {
+            return true;
+        }
+
+        var auth0 = lockOffset + PageBytes + 3;
+        return data.Length > auth0 && data[auth0] < lockPage;
+    }
+
+    /// <summary>The NTAG's dynamic lock page, which follows its last user page; null for other chips.</summary>
+    private static int? DynamicLockPage(byte[] data)
+    {
+        if (data.Length < CapabilityOffset + 4 || data[CapabilityOffset] != CapabilityMagic)
+        {
+            return null;
+        }
+
+        return data[CapabilityOffset + 2] switch
+        {
+            0x12 => 40, // NTAG213
+            0x3E => 130, // NTAG215
+            0x6D => 226, // NTAG216
+            _ => null,
+        };
     }
 
     /// <summary>Every byte of the first <paramref name="dataBytes"/> of the data area is zero.</summary>

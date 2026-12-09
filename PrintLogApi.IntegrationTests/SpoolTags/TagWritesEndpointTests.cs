@@ -218,6 +218,28 @@ public class TagWritesEndpointTests : IClassFixture<CustomWebApplicationFactory>
     }
 
     [Fact]
+    public async Task Prepare_ATagOnAnotherOfTheUsersSpools_Is409_BeforeAnythingIsWritten()
+    {
+        var user = await CreateUserAsync();
+        var first = await CreateFilamentAsync(user, "FF7F32");
+        var second = await CreateFilamentAsync(user, "1E88E5");
+        var uid = RandomUid();
+        var written = await WriteAsync(user, first.Id, "anycubic-ace", uid);
+        Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync(user, first.Id, "anycubic-ace", uid, written)).StatusCode);
+
+        var response = await PrepareAsync(user, second.Id, new TagWriteRequest
+        {
+            Format = "anycubic-ace",
+            Uid = uid,
+            Memory = new TagMemoryDto { Kind = "type2", Data = Convert.ToBase64String(written) },
+        });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement;
+        Assert.Equal(first.Id, problem.GetProperty("filamentId").GetGuid());
+    }
+
+    [Fact]
     public async Task Confirm_ATagOnAnotherOfTheUsersSpools_Is409()
     {
         var user = await CreateUserAsync();
@@ -259,6 +281,7 @@ public class TagWritesEndpointTests : IClassFixture<CustomWebApplicationFactory>
         data[14] = 0x3E;
         data[16] = 0x03;
         data[18] = 0xFE;
+        data[131 * 4 + 3] = 0xFF; // AUTH0: no password
         return data;
     }
 

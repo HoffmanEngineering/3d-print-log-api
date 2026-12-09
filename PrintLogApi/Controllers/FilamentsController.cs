@@ -225,6 +225,7 @@ public class FilamentsController(
     /// <response code="400">The UID or the memory is malformed.</response>
     /// <response code="403">The spool belongs to another user.</response>
     /// <response code="404">No spool has that id.</response>
+    /// <response code="409">Another of the user's spools holds the tag. The body names it; nothing was written.</response>
     /// <response code="422">The tag can't be written; `code` says why.</response>
     [HttpPost("{id:guid}/tag-writes")]
     [RequestSizeLimit(16_384)]
@@ -232,11 +233,12 @@ public class FilamentsController(
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<TagWritePlanDto>> PrepareTagWrite(
         Guid id, [FromBody] TagWriteRequest request, [FromServices] TagWriteService tagWrites)
     {
-        var (_, denied) = await SpoolOwner(id);
+        var (userId, denied) = await SpoolOwner(id);
         if (denied is not null)
         {
             return denied;
@@ -244,7 +246,7 @@ public class FilamentsController(
 
         try
         {
-            return await tagWrites.PrepareAsync(id, request, HttpContext.RequestAborted);
+            return await tagWrites.PrepareAsync(userId, id, request, HttpContext.RequestAborted);
         }
         catch (BadRequestException ex)
         {
@@ -253,6 +255,10 @@ public class FilamentsController(
         catch (TagWriteRefusedException ex)
         {
             return TagWriteRefused(ex);
+        }
+        catch (TagUidConflictException ex)
+        {
+            return TagConflict(ex);
         }
     }
 

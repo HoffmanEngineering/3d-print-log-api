@@ -60,7 +60,11 @@ public sealed class TagWriteService(
 
     /// <exception cref="BadRequestException">The UID or memory is malformed.</exception>
     /// <exception cref="TagWriteRefusedException">The tag must not, or cannot, be written.</exception>
-    public async Task<TagWritePlanDto> PrepareAsync(Guid filamentId, TagWriteRequest request, CancellationToken ct)
+    /// <exception cref="TagUidConflictException">
+    /// Another of the user's spools holds the tag. Checked before writing, so the tag never
+    /// carries one spool's details while it is linked to another.
+    /// </exception>
+    public async Task<TagWritePlanDto> PrepareAsync(long userId, Guid filamentId, TagWriteRequest request, CancellationToken ct)
     {
         var encoder = Encoder(request.Format);
         var uid = TagUid.Normalize(request.Uid) ?? throw new BadRequestException("The tag UID must be hex bytes.");
@@ -70,6 +74,8 @@ public sealed class TagWriteService(
         {
             throw new TagWriteRefusedException(refusal);
         }
+
+        await ThrowIfHeldElsewhereAsync(userId, filamentId, uid, ct);
 
         var spool = await LoadAsync(filamentId, ct);
         var built = TagWriteInputBuilder.Build(spool, spool.CatalogEntry);
@@ -93,6 +99,18 @@ public sealed class TagWriteService(
         };
     }
 
+    private async Task ThrowIfHeldElsewhereAsync(long userId, Guid filamentId, string uid, CancellationToken ct)
+    {
+        var holder = await db.FilamentTags
+            .Where(t => t.UserId == userId && t.Uid == uid && t.FilamentId != filamentId)
+            .Select(t => new { t.FilamentId, t.Filament.DisplayName })
+            .FirstOrDefaultAsync(ct);
+        if (holder is not null)
+        {
+            throw new TagUidConflictException(uid, holder.FilamentId, holder.DisplayName);
+        }
+    }
+
     /// <summary>Links the written tag to the spool once its read-back decodes as the format written.</summary>
     /// <exception cref="BadRequestException">The UID or memory is malformed, or the spool is at its tag cap.</exception>
     /// <exception cref="TagWriteRefusedException">The read-back is not the format written (<see cref="TagWriteRefusal.VerifyFailed"/>).</exception>
@@ -109,14 +127,7 @@ public sealed class TagWriteService(
             throw new TagWriteRefusedException(TagWriteRefusal.VerifyFailed);
         }
 
-        var holder = await db.FilamentTags
-            .Where(t => t.UserId == userId && t.Uid == uid && t.FilamentId != filamentId)
-            .Select(t => new { t.FilamentId, t.Filament.DisplayName })
-            .FirstOrDefaultAsync(ct);
-        if (holder is not null)
-        {
-            throw new TagUidConflictException(uid, holder.FilamentId, holder.DisplayName);
-        }
+        await ThrowIfHeldElsewhereAsync(userId, filamentId, uid, ct);
 
         var spool = await LoadAsync(filamentId, ct);
         var tag = spool.Tags.FirstOrDefault(t => t.Uid == uid);

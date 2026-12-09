@@ -38,6 +38,7 @@ public class TagEncoderTests
         data[14] = 0x3E;
         data[16] = 0x03;
         data[18] = 0xFE;
+        data[131 * 4 + 3] = 0xFF; // AUTH0: no password
         return new TagMemory(TagMemoryKind.Type2, data, null, []);
     }
 

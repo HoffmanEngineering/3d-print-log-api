@@ -26,7 +26,8 @@ public class TagWriteGuardTests
     public void AnAllZeroDataArea_MayBeWritten()
     {
         var data = Blank213();
-        Array.Clear(data, 16, data.Length - 16);
+        // User memory only (pages 4-39): the config pages after it keep AUTH0 = 0xFF.
+        Array.Clear(data, 16, 40 * 4 - 16);
         Assert.Null(_guard.Check("04", Type2(data), false));
     }
 
@@ -92,6 +93,33 @@ public class TagWriteGuardTests
         var data = Blank213();
         data[10] = 0xF0;
         Assert.Equal(TagWriteRefusal.Locked, _guard.Check("04", Type2(data), false));
+    }
+
+    [Fact]
+    public void DynamicLockBits_AreRefused()
+    {
+        var data = Blank213();
+        data[40 * 4] = 0x01; // NTAG213 dynamic lock page
+        Assert.Equal(TagWriteRefusal.Locked, _guard.Check("04", Type2(data), false));
+    }
+
+    [Fact]
+    public void APasswordOverUserMemory_IsRefused_ButOneAfterItIsNot()
+    {
+        var data = Blank213();
+        data[41 * 4 + 3] = 0x10; // AUTH0: pages 16 and up need the password
+        Assert.Equal(TagWriteRefusal.Locked, _guard.Check("04", Type2(data), false));
+
+        data[41 * 4 + 3] = 0x29; // from CFG0 on: user memory stays writable
+        Assert.Null(_guard.Check("04", Type2(data), false));
+    }
+
+    [Fact]
+    public void TheFactoryAnycubicTag_IsPasswordProtected_AndStillReportedAsAMakersTag()
+    {
+        var memory = TagFixtures.Memory("anycubic-539D1881020001");
+        Assert.True(Type2Layout.IsLocked(memory.Data));
+        Assert.Equal(TagWriteRefusal.ManufacturerTag, _guard.Check("04", memory, true));
     }
 
     [Fact]
