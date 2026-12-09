@@ -14,6 +14,7 @@ using PrintLogApi.Models.DTOs.SpoolTags;
 using PrintLogApi.Models.SortEnums;
 using PrintLogApi.Services;
 using PrintLogApi.SpoolTags;
+using PrintLogApi.SpoolTags.Writing;
 
 namespace PrintLogApi.Controllers;
 
@@ -175,6 +176,180 @@ public class FilamentsController(
         {
             return Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest);
         }
+    }
+
+    /// <summary>
+    /// The tag formats this spool can be written in.
+    /// </summary>
+    /// <remarks>
+    /// For the app's Write tag sheet. Each format carries the `reading` a printer would decode from
+    /// the written tag, the reading fields filled from a fallback (`defaulted`), and short `notes`.
+    /// `recommendedFormat` is `anycubic-ace` when one of the user's active printers takes an
+    /// Anycubic ACE, otherwise `openspool`. A format with a `refusal` can't be written for this
+    /// spool (a spool with no color).
+    /// </remarks>
+    /// <param name="id">The spool's id.</param>
+    /// <param name="tagWrites">Injected.</param>
+    /// <response code="200">The formats.</response>
+    /// <response code="403">The spool belongs to another user.</response>
+    /// <response code="404">No spool has that id.</response>
+    [HttpGet("{id:guid}/tag-write-options")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TagWriteOptionsDto>> GetTagWriteOptions(Guid id, [FromServices] TagWriteService tagWrites)
+    {
+        var (userId, denied) = await SpoolOwner(id);
+        if (denied is not null)
+        {
+            return denied;
+        }
+
+        return await tagWrites.OptionsAsync(userId, id, HttpContext.RequestAborted);
+    }
+
+    /// <summary>
+    /// The pages to write onto the tag under the phone, for this spool.
+    /// </summary>
+    /// <remarks>
+    /// Send the tag as the app just read it (UID and memory) and the format. Stores nothing. A tag
+    /// that must not or cannot be written answers 422 with a `code`: `manufacturer-tag` (a filament
+    /// maker's own tag, never written), `unknown-data` (data we don't recognize: resend with
+    /// `overwriteUnknown` once the user confirms), `locked`, `unsupported-chip`, `hold-still`,
+    /// `too-small`, `unformatted`, `missing-color` or `unknown-format`.
+    /// </remarks>
+    /// <param name="id">The spool's id.</param>
+    /// <param name="request">The format, the tag's UID and memory, and the overwrite confirmation.</param>
+    /// <param name="tagWrites">Injected.</param>
+    /// <response code="200">The pages, in write order.</response>
+    /// <response code="400">The UID or the memory is malformed.</response>
+    /// <response code="403">The spool belongs to another user.</response>
+    /// <response code="404">No spool has that id.</response>
+    /// <response code="409">Another of the user's spools holds the tag. The body names it; nothing was written.</response>
+    /// <response code="422">The tag can't be written; `code` says why.</response>
+    [HttpPost("{id:guid}/tag-writes")]
+    [RequestSizeLimit(16_384)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<TagWritePlanDto>> PrepareTagWrite(
+        Guid id, [FromBody] TagWriteRequest request, [FromServices] TagWriteService tagWrites)
+    {
+        var (userId, denied) = await SpoolOwner(id);
+        if (denied is not null)
+        {
+            return denied;
+        }
+
+        try
+        {
+            return await tagWrites.PrepareAsync(userId, id, request, HttpContext.RequestAborted);
+        }
+        catch (BadRequestException ex)
+        {
+            return Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
+        catch (TagWriteRefusedException ex)
+        {
+            return TagWriteRefused(ex);
+        }
+        catch (TagUidConflictException ex)
+        {
+            return TagConflict(ex);
+        }
+    }
+
+    /// <summary>
+    /// Link a tag the app just wrote to this spool.
+    /// </summary>
+    /// <remarks>
+    /// Send the tag's memory as read back after writing. It must decode as the format written
+    /// (otherwise 422 `verify-failed`); then the tag is linked to the spool with what it says, so
+    /// scanning it opens the spool. Calling it again for the same tag is harmless.
+    /// </remarks>
+    /// <param name="id">The spool's id.</param>
+    /// <param name="request">The format written, the tag's UID and its read-back memory.</param>
+    /// <param name="tagWrites">Injected.</param>
+    /// <response code="200">The linked tag with its reading.</response>
+    /// <response code="400">The UID or memory is malformed, or the spool already has the most tags allowed.</response>
+    /// <response code="403">The spool belongs to another user.</response>
+    /// <response code="404">No spool has that id.</response>
+    /// <response code="409">Another of the user's spools holds the tag. The body names it.</response>
+    /// <response code="422">The tag did not read back as written.</response>
+    [HttpPost("{id:guid}/tag-writes/confirm")]
+    [RequestSizeLimit(16_384)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<FilamentTagDetailDto>> ConfirmTagWrite(
+        Guid id, [FromBody] TagWriteConfirmRequest request, [FromServices] TagWriteService tagWrites)
+    {
+        var (userId, denied) = await SpoolOwner(id);
+        if (denied is not null)
+        {
+            return denied;
+        }
+
+        try
+        {
+            return await tagWrites.ConfirmAsync(userId, id, request, HttpContext.RequestAborted);
+        }
+        catch (BadRequestException ex)
+        {
+            return Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
+        catch (TagWriteRefusedException ex)
+        {
+            return TagWriteRefused(ex);
+        }
+        catch (TagUidConflictException ex)
+        {
+            return TagConflict(ex);
+        }
+    }
+
+    /// <summary>The caller's id, or the 401/403/404 that stops a tag write on spool <paramref name="id"/>.</summary>
+    private async Task<(long UserId, ActionResult? Denied)> SpoolOwner(Guid id)
+    {
+        var userId = User.GetUserId();
+        if (!userId.HasValue)
+        {
+            return (0, Unauthorized());
+        }
+
+        var owner = await context.Filaments
+            .Where(f => f.Id == id)
+            .Select(f => (long?)f.CreatedById)
+            .FirstOrDefaultAsync(HttpContext.RequestAborted);
+        if (owner is null)
+        {
+            return (0, NotFound());
+        }
+
+        return owner == userId.Value ? (userId.Value, null) : (0, Forbid());
+    }
+
+    /// <summary>The 422 for a refused tag write, with the refusal code as an extension member.</summary>
+    private ObjectResult TagWriteRefused(TagWriteRefusedException ex)
+    {
+        var problem = ProblemDetailsFactory.CreateProblemDetails(
+            HttpContext,
+            statusCode: StatusCodes.Status422UnprocessableEntity,
+            title: "Tag not written",
+            detail: ex.Message);
+        problem.Extensions["code"] = ex.Code;
+
+        return new ObjectResult(problem)
+        {
+            StatusCode = StatusCodes.Status422UnprocessableEntity,
+            ContentTypes = { "application/problem+json" },
+        };
     }
 
     /// <summary>
