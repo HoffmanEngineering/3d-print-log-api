@@ -15,7 +15,7 @@ copy). This file is the part that has to be done exactly.
 | --- | --- | --- |
 | Registry metadata | `server.json` (repo root) | `ServerJsonTests` validates it against the vendored schema, offline |
 | Registry schema | `PrintLogApi.IntegrationTests/Mcp/Registry/server.schema.2025-12-11.json` | `DeclaredSchema_IsTheVendoredSchema` fails if `$schema` moves without it |
-| Publish job | `publish-mcp-registry` in `.github/workflows/deploy.yml` | Off unless `vars.MCP_REGISTRY_PUBLISH == 'true'` |
+| Publish jobs | `check-mcp-registry` then `publish-mcp-registry` in `.github/workflows/deploy.yml` | Off unless `vars.MCP_REGISTRY_PUBLISH == 'true'`. The check runs ungated; the publish job (and its `mcp-registry` approval) runs only when the version is not in the registry yet |
 | Tool annotations | `PrintLogReadTools` / `PrintLogWriteTools` / `PrintLogDocsTools` | `ToolSchemaTests.EveryTool_*` |
 | ChatGPT domain check | `GET /.well-known/openai-apps-challenge` | `OpenAiAppsChallengeTests`; 404 until configured |
 
@@ -155,19 +155,20 @@ GitHub → Settings → Secrets and variables → Actions → **Variables** → 
 
 Unset it (or set anything else) to turn publishing off again; the job is skipped, not failed.
 
-To prove the job works without cutting a release, re-run just that job from the latest `v*`
+To prove the check works without cutting a release, re-run just that job from the latest `v*`
 deploy run. Upstream jobs are not re-run, so nothing is redeployed, and the re-run reads the
 variable's current value:
 
 ```bash
 gh run list --workflow deploy.yml --limit 1                  # the run id
 gh run view <run-id> --json jobs --jq '.jobs[] | {name, databaseId}'
-gh run rerun <run-id> --job <publish-mcp-registry job id>    # then approve mcp-registry
+gh run rerun <run-id> --job <check-mcp-registry job id>
 ```
 
-Against an unchanged `server.json` it logs "already published and unchanged" and skips the login,
-so it does **not** exercise `MCP_REGISTRY_PRIVATE_KEY`; the first real publish after a version bump
-is what does.
+Against an unchanged `server.json` it logs "already published and unchanged", and
+`publish-mcp-registry` is skipped without asking for an approval. So this does **not** exercise
+`MCP_REGISTRY_PRIVATE_KEY`; the first real publish after a version bump is what does, and only
+that run waits for the `mcp-registry` approval.
 
 ### 6. Verify the listing
 
