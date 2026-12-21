@@ -3,7 +3,8 @@
 How to tell whether new users get started. The funnel groups sign-ups by week and reports, for each
 group, the share who add a printer, add a material, log a first print within 24 hours and within 7
 days, and come back on a later day. The UI's `Auth_SignedUp` event carries a `source` (`home`,
-`slicer` or `direct`), so each weekly group is split by where the user came from.
+`docs`, `landing`, `navbar`, `slicer` or `direct`), so each weekly group is split by where the user
+came from. `landing` is a slicer or Klipper landing page.
 The printer and material percentages have no time bound: they count an add at any point up to now.
 The same query is the "New-user onboarding funnel" panel on the Usage tab of the monitoring
 workbook (`monitoring/build_workbook.py`).
@@ -66,6 +67,10 @@ signups
 - **Everything joins on `user_AuthenticatedId`**, the local user id. The sign-up event, the first
   actions and the requests must all carry it. A user whose UI event never arrived (ad blocker,
   closed tab) shows as `Source = unknown`.
+- **Older rows are mislabeled.** Until the release after UI v1.57.0, slicer hand-offs were logged as
+  `direct`, and so were the docs, navbar and landing-page sign-ups. Until the release after API
+  v1.23.2, `PrintAdded` was not sent for prints started by the OctoPrint or Moonraker webhooks or
+  created over MCP, so first-print rates before it are low. `PrintAdded` now carries a `Source`.
 - **Only production counts.** The first-action events are filtered to
   `AspNetCoreEnvironment == 'Production'`, which leaves out `E2ETesting` runs.
 - **Percentages cover everyone in the group**, including users who signed up in the last day or

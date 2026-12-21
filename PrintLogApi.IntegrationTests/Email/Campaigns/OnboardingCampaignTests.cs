@@ -225,7 +225,7 @@ public class OnboardingCampaignTests : IClassFixture<CustomWebApplicationFactory
 
         Assert.NotNull(email);
         Assert.Equal("Log your first print in 30 seconds", email.Subject);
-        Assert.Contains("/prints/new/edit?utm_source=email", email.Html);
+        Assert.Contains("/prints?utm_source=email", email.Html);
     }
 
     [Fact]
@@ -374,5 +374,5 @@ public class OnboardingCampaignTests : IClassFixture<CustomWebApplicationFactory
         OctoPrintUrl: "https://www.3dprintlog.test/docs/octoprint-webhook",
         KlipperUrl: "https://www.3dprintlog.test/docs/klipper",
         SlicerUrl: "https://www.3dprintlog.test/docs/slic3r-uploader",
-        FirstPrintUrl: "https://www.3dprintlog.test/prints/new/edit");
+        FirstPrintUrl: "https://www.3dprintlog.test/prints");
 }

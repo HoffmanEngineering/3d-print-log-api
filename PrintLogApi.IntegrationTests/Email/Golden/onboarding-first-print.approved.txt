@@ -2,11 +2,11 @@ Log your first print in 30 seconds
 
 Hi Ada,
 
-You haven't logged a print yet. The quickest way: drop a G-code file on the new print page, and 3D Print Log reads the print time, filament and slicer settings for you.
+You haven't logged a print yet. The quickest way: on your Prints page, choose Import G-code and pick a file from your slicer. 3D Print Log reads the print time, filament and slicer settings for you.
 
-Log a print: https://www.3dprintlog.test/prints/new/edit
+Log a print: https://www.3dprintlog.test/prints
 
-No file handy? You can type the details in on the same page.
+No file handy? Choose Add print on the same page and type the details in.
 
 --
 YouTube: https://www.youtube.com/@hoffmanengineering

@@ -1099,6 +1099,7 @@ public sealed class PrintService(
             throw;
         }
 
+        telemetry.TrackEvent("PrintAdded", new Dictionary<string, string> { ["Source"] = newPrint.Source.ToString() });
         cacheVersionService.InvalidateUserCache(userId);
         printStartNotifier.NotifyIfJustStarted(newPrint, previousStatus: null);
         return await BuildCreatePrintResult(newPrint.Id, wasReplayed: false, userId, ct);

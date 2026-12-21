@@ -81,9 +81,9 @@ public static class OnboardingTemplates
                 b.Append("Each one takes about five minutes.\n");
                 break;
             case FirstPrint:
-                b.Append("You haven't logged a print yet. The quickest way: drop a G-code file on the new print page, and 3D Print Log reads the print time, filament and slicer settings for you.\n\n");
+                b.Append("You haven't logged a print yet. The quickest way: on your Prints page, choose Import G-code and pick a file from your slicer. 3D Print Log reads the print time, filament and slicer settings for you.\n\n");
                 b.Append("Log a print: ").Append(m.FirstPrintUrl).Append("\n\n");
-                b.Append("No file handy? You can type the details in on the same page.\n");
+                b.Append("No file handy? Choose Add print on the same page and type the details in.\n");
                 break;
             case NextSteps:
                 b.Append("Here's where you are so far:\n\n");

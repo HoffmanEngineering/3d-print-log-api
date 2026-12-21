@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.ApplicationInsights;
+using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
 using static PrintLogApi.Models.Print;
@@ -15,6 +16,7 @@ public class PrintEventService(
     IProcessedImageWriter imageWriter,
     ICacheVersionService cacheVersionService,
     TimeProvider clock,
+    TelemetryClient telemetry,
     ILogger<PrintEventService> logger) : IPrintEventService
 {
     private const string printImageContainerName = BlobContainers.PrintImages;
@@ -126,6 +128,10 @@ public class PrintEventService(
             }
             throw;
         }
+
+        // The same event PrintsController sends, so the onboarding funnel counts a first print that
+        // OctoPrint or Moonraker logged. A replayed start returned above and is not counted.
+        telemetry.TrackEvent("PrintAdded", new Dictionary<string, string> { ["Source"] = print.Source.ToString() });
 
         // Saving straight through the context skips the invalidation the controllers do, so the
         // cached print summary and analytics would keep serving pre-print figures.
