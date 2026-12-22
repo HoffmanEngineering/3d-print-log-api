@@ -1,4 +1,4 @@
-# Workspaces
+﻿# Workspaces
 
 Read before touching ownership, access checks, workspaces or plan limits. The design is
 `docs/superpowers/specs/2026-12-05-workspaces-design.md` (local, gitignored); this file is what the
@@ -94,12 +94,15 @@ does not stop the rest. A spool whose number its personal workspace already hold
 without the number and renumbered on its first lookup by number. The `WorkspaceCatchUp` event
 carries `Unassigned`, the owned rows still without a workspace after the run: above 0, those rows
 are missing from lists, sync, webhooks and usage.
-The ten-minute run is the last one: if it fails too (a timeout on a busy S0, or the 60 s limit on
+Outside Production only the ten-minute run happens, because the app migrates itself after hosted
+services start. The ten-minute run is the last one: if it fails too (a timeout on a busy S0, or the 60 s limit on
 the first run), or `Unassigned` stays above 0, restart the app. The first run repeats the fill
 before the app serves requests.
 
 The migrations are split for the same reason: `AddWorkspaces` is schema only, so its locks on the
-live tables are short, and `BackfillWorkspaces` builds the `WorkspaceId` indexes online and fills
+live tables are short, and each waits at most 5 s for its lock (`Users` first, since the new tables'
+foreign keys lock it too) before the migration fails and rolls back. Rerun the deploy if it does.
+`BackfillWorkspaces` builds the `WorkspaceId` indexes online and fills
 rows in batches of 2,000, outside any transaction.
 
 Both are temporary. The cleanup migration (`WorkspaceId` NOT NULL, dropping `Printer.UserId` and
@@ -113,7 +116,8 @@ same number.
 ## Account deletion
 
 `UserDeletionService` deletes the user's memberships, their personal workspace and any shared
-workspace where they are the only member, after everything in them. Blocking deletion while the
+workspace where they are the only member, after the user's own rows. Rows a former member left in
+such a workspace would fail that delete; Phase 1 must delete its contents by `WorkspaceId`. Blocking deletion while the
 user is the last Owner of a workspace with other members arrives in Phase 1.
 
 `Memberships.UserId` and `Workspaces.CreatedById` cascade from `Users` (`CascadeWorkspaceUserDeletes`),

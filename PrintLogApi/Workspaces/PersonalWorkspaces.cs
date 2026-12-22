@@ -53,7 +53,9 @@ public static class PersonalWorkspaces
         var user = await context.Users
             .Where(u => u.Id == userId)
             .Select(u => new { u.DisplayName, u.LastSpoolNumber })
-            .SingleAsync(ct);
+            .SingleOrDefaultAsync(ct)
+            // Deleted: the user id behind a still-valid token is cached for hours after that.
+            ?? throw new WorkspaceNotFoundException($"User {userId} does not exist, so has no workspace.");
 
         var workspace = NewWorkspace(user.DisplayName, user.LastSpoolNumber);
         workspace.CreatedById = userId;

@@ -224,9 +224,13 @@ public class PrintEventService(
         print.UpdatedById = finished.UserId;
         context.Entry(print).State = EntityState.Modified;
 
-        // A row a start linked to another user's spool, before SpoolInSlot checked the owner. The
-        // finish below writes its length, so it keeps the measurement but loses the spool.
-        foreach (var row in print.FilamentUsage!.Where(r => r.Filament != null && r.Filament.CreatedById != print.CreatedById))
+        // A row a start linked to a spool the print may not use, before SpoolInSlot checked. The
+        // finish below writes its length, so it keeps the measurement but loses the spool. Another
+        // member's spool in the printer's workspace stays, and so does the creator's own spool
+        // whose workspace is not filled in yet.
+        foreach (var row in print.FilamentUsage!.Where(r => r.Filament != null
+            && r.Filament.CreatedById != print.CreatedById
+            && (r.Filament.WorkspaceId is null || r.Filament.WorkspaceId != print.Printer.WorkspaceId)))
         {
             row.FilamentId = null;
             row.Filament = null;

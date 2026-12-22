@@ -1115,7 +1115,8 @@ public class PrintsController(
 
         // A bridge reports only on printers in its own workspace (spec section 6.4), even ones
         // its user may log prints on from the web app. Today's answer for a printer not theirs.
-        if (!CredentialReaches(await PrinterWorkspaceIdAsync(print.PrinterId)))
+        if (WorkspaceClaimTypes.BoundWorkspaceId(User) is not null
+            && !CredentialReaches(await PrinterWorkspaceIdAsync(print.PrinterId)))
         {
             return BadRequest();
         }
@@ -1503,7 +1504,7 @@ public class PrintsController(
 
         await context.SaveChangesAsync();
 
-        InvalidateAffectedCaches(print.Printer.WorkspaceId, userId.Value);
+        InvalidateAffectedCaches(print.Printer.WorkspaceId, userId.Value, print.CreatedById);
 
         return Ok();
     }
@@ -1713,7 +1714,7 @@ public class PrintsController(
             await blobStorageService.DeleteBlobAsync(printImageContainerName, blobName);
         }
 
-        InvalidateAffectedCaches(print.Printer.WorkspaceId, userId.Value);
+        InvalidateAffectedCaches(print.Printer.WorkspaceId, userId.Value, print.CreatedById);
 
         return Ok();
     }

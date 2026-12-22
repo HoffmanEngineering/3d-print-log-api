@@ -14,6 +14,7 @@ public sealed record VictimIds(
     long PrinterId,
     long PrintId,
     int PrintImageId,
+    long AttachmentId,
     Guid FilamentId,
     int SpoolNumber,
     Guid ProjectId,
@@ -184,6 +185,16 @@ public static class VictimFixture
             CreatedById = u,
             UpdatedById = u,
         };
+        var attachment = new PrintAttachment
+        {
+            PrintId = print.Id,
+            File = NewFile(u, $"attachments/{tag}.gcode"),
+            OriginalFileName = $"{m}.gcode",
+            ContentType = "application/octet-stream",
+            CreatedById = u,
+            UpdatedById = u,
+        };
+        db.PrintAttachments.Add(attachment);
         db.PrintImages.Add(printImage);
         db.PrinterImages.Add(printerImage);
         db.FilamentImages.Add(filamentImage);
@@ -286,7 +297,7 @@ public static class VictimFixture
         await db.SaveChangesAsync(ct);
 
         return new VictimIds(
-            u, user.OAuthUserId, printer.Id, print.Id, printImage.Id, filament.Id, 1, project.Id, projectImage.Id,
+            u, user.OAuthUserId, printer.Id, print.Id, printImage.Id, attachment.Id, filament.Id, 1, project.Id, projectImage.Id,
             maintenance.Id, printerImage.Id, filamentImage.Id, connection.Id, instanceId, webhook.Id, apiKey.Id,
             spoolman.Id, notification.Id, publicUser.Id, publicPrint.Id, publicProject.Id);
     }

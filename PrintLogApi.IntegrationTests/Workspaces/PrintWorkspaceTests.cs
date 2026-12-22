@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Print;
+using PrintLogApi.Services;
 using PrintLogApi.Workspaces;
 using Xunit;
 using static PrintLogApi.IntegrationTests.Workspaces.WorkspaceTestKit;
@@ -44,6 +45,102 @@ public class PrintWorkspaceTests(CustomWebApplicationFactory factory) : IClassFi
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.False(await _kit.WithDbAsync(db => db.Prints.AnyAsync(p => p.PrinterId == sharedPrinter, Ct)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FinishedEvent_KeepsTheSpoolOnlyWhenItIsInThePrintersWorkspace(bool spoolInWorkspace)
+    {
+        var owner = await _kit.NewUserAsync();
+        var member = await _kit.NewUserAsync();
+        var shared = await _kit.NewSharedWorkspaceAsync(owner, (member, WorkspaceRole.Member));
+        var printer = await SeedPrinterAsync(owner, shared);
+        var print = await SeedPrintAsync(member, printer, Print.PrintStatus.Printing);
+        // Another member's spool either way: what decides is whose workspace it is in.
+        var spool = await _kit.WithDbAsync(async db =>
+        {
+            var filament = new Filament
+            {
+                Id = Guid.NewGuid(),
+                DisplayName = "Shared spool",
+                MaterialType = "PLA",
+                MaterialCategoryNickname = "filament",
+                MaterialDensityGramPerCubicCm = 1.24,
+                DiameterMm = 1.75,
+                InitialNominalWeightMg = 1_000_000,
+                IsActive = true,
+                CreatedById = owner.Id,
+                UpdatedById = owner.Id,
+                WorkspaceId = spoolInWorkspace ? shared : owner.PersonalWorkspaceId,
+            };
+            db.Filaments.Add(filament);
+            db.PrintFilament.Add(new PrintFilament
+            {
+                PrintId = print,
+                FilamentId = filament.Id,
+                Source = PrintFilament.SourceMeasurement.Length,
+                EstimatedSource = PrintFilament.SourceMeasurement.Length,
+            });
+            await db.SaveChangesAsync(Ct);
+            var fileName = $"{Guid.NewGuid():N}.gcode";
+            await db.Prints.Where(p => p.Id == print).ExecuteUpdateAsync(s => s.SetProperty(p => p.FileName, fileName), Ct);
+            return (filament.Id, FileName: fileName);
+        });
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var finished = await scope.ServiceProvider.GetRequiredService<IPrintEventService>().Finished(new PrintFinishedEvent
+            {
+                UserId = member.Id,
+                PrinterId = printer,
+                FileName = spool.FileName,
+                Status = Print.PrintStatus.Success,
+                ActualLengthInM = 2,
+            });
+            Assert.Equal(print, finished?.Id);
+        }
+
+        var row = await _kit.WithDbAsync(db => db.PrintFilament.AsNoTracking().SingleAsync(pf => pf.PrintId == print, Ct));
+        Assert.Equal(2, row.LengthInM);
+        Assert.Equal(spoolInWorkspace ? spool.Id : null, row.FilamentId);
+    }
+
+    [Theory]
+    [InlineData("reorder")]
+    [InlineData("delete")]
+    public async Task ImageChange_ByAnAdmin_RefreshesTheCreatorsPublicList(string change)
+    {
+        var owner = await _kit.NewUserAsync();
+        var admin = await _kit.NewUserAsync();
+        var member = await _kit.NewUserAsync();
+        var shared = await _kit.NewSharedWorkspaceAsync(owner, (admin, WorkspaceRole.Admin), (member, WorkspaceRole.Member));
+        var print = await SeedPrintAsync(member, await SeedPrinterAsync(owner, shared), viewStatus: Print.PrintViewStatus.Public);
+        var image = await _kit.WithDbAsync(async db =>
+        {
+            var added = new PrintImage
+            {
+                PrintId = print,
+                File = new Models.File { Id = Guid.NewGuid(), Path = $"printimages/{Guid.NewGuid():N}.jpg", Size = 1, CreatedById = member.Id, UpdatedById = member.Id },
+                IsDefault = true,
+                ContentType = "image/jpeg",
+                CreatedById = member.Id,
+                UpdatedById = member.Id,
+            };
+            db.PrintImages.Add(added);
+            await db.SaveChangesAsync(Ct);
+            return added.Id;
+        });
+        // Visitors' lists of the member's prints are cached under the member's own version.
+        var versions = factory.Services.GetRequiredService<ICacheVersionService>();
+        var before = versions.GetUserCacheVersion(member.Id);
+
+        var response = change == "delete"
+            ? await _kit.SendAsync(admin, HttpMethod.Delete, $"/api/Prints/{print}/image/{image}", workspaceId: shared)
+            : await _kit.SendAsync(admin, HttpMethod.Put, $"/api/Prints/{print}/images/reorder", new { images = new[] { new { imageId = image, displayOrder = 2 } } }, shared);
+
+        Assert.True(response.IsSuccessStatusCode, $"{change} returned {(int)response.StatusCode}");
+        Assert.NotEqual(before, versions.GetUserCacheVersion(member.Id));
     }
 
     [Fact]

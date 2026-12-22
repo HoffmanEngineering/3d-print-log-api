@@ -4,7 +4,12 @@
 
 namespace PrintLogApi.Migrations
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Spool numbers are unique per workspace, so the per-user unique index goes.
+    /// IX_Filaments_CreatedById still serves lookups by user. Down recreates it and so fails once a
+    /// user has one spool number in two workspaces: redeploy the previous release without
+    /// reverting this migration, which it does not need reverted.
+    /// </summary>
     public partial class DropPerUserSpoolNumberIndex : Migration
     {
         /// <inheritdoc />

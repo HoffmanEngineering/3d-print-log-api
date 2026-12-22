@@ -1230,9 +1230,9 @@ public class PrintLogContext : DbContext
             .HasIndex(s => s.StripeSubscriptionId)
             .HasDatabaseName("IX_Subscriptions_StripeSubscriptionId");
 
-        // Non-null for the current declaration: fnNaturalSort(string) exists on this type.
         global::PrintLogApi.Workspaces.WorkspaceModelConfiguration.Configure(modelBuilder);
 
+        // Non-null for the current declaration: fnNaturalSort(string) exists on this type.
         // nameof survives a rename, but not a signature change — altering the parameter list
         // would still compile and return null here, so keep the two in step.
         modelBuilder.HasDbFunction(typeof(PrintLogContext).GetMethod(nameof(fnNaturalSort), new[] { typeof(string) })!)

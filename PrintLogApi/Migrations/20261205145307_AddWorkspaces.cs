@@ -7,9 +7,13 @@ namespace PrintLogApi.Migrations
 {
     /// <summary>
     /// The workspace schema: the Workspaces and Memberships tables and a nullable WorkspaceId on
-    /// each owned table, with its foreign key. The column adds are metadata only, but each takes a
-    /// schema lock on its live table, held until this migration commits, and a lock that waits
-    /// behind a slow query holds up that table's other queries meanwhile; release at a quiet hour.
+    /// each owned table, with its foreign key. The column adds are metadata only, and the foreign
+    /// keys scan their table once (all nulls). Each statement takes a schema lock on its live table,
+    /// held until the migration commits, and the new tables' foreign keys take one on Users too: nine
+    /// live tables. A lock waiting behind a slow query holds up that table's other queries, so each
+    /// wait is limited to five seconds. Past that the migration fails and rolls back whole, and the
+    /// deploy can simply run again; without the limit the wait could last the bundle's 900 s command
+    /// timeout. Still, release at a quiet hour.
     /// The WorkspaceId indexes and the backfill are in <see cref="BackfillWorkspaces"/>, outside
     /// any transaction, so none of them run while these locks are held.
     /// </summary>
@@ -18,54 +22,12 @@ namespace PrintLogApi.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<long>(
-                name: "WorkspaceId",
-                table: "WebhookSubscriptions",
-                type: "bigint",
-                nullable: true);
+            // Session-level, so it also covers CascadeWorkspaceUserDeletes; BackfillWorkspaces
+            // resets it. A plain SET, so the rolled-back migration can run again unchanged.
+            migrationBuilder.Sql("SET LOCK_TIMEOUT 5000;");
 
-            migrationBuilder.AddColumn<long>(
-                name: "WorkspaceId",
-                table: "UserApiKeys",
-                type: "bigint",
-                nullable: true);
-
-            migrationBuilder.AddColumn<long>(
-                name: "WorkspaceId",
-                table: "SpoolmanConnections",
-                type: "bigint",
-                nullable: true);
-
-            migrationBuilder.AddColumn<long>(
-                name: "WorkspaceId",
-                table: "Projects",
-                type: "bigint",
-                nullable: true);
-
-            migrationBuilder.AddColumn<long>(
-                name: "WorkspaceId",
-                table: "Printers",
-                type: "bigint",
-                nullable: true);
-
-            migrationBuilder.AddColumn<long>(
-                name: "WorkspaceId",
-                table: "Filaments",
-                type: "bigint",
-                nullable: true);
-
-            migrationBuilder.AddColumn<long>(
-                name: "WorkspaceId",
-                table: "DeviceGrants",
-                type: "bigint",
-                nullable: true);
-
-            migrationBuilder.AddColumn<long>(
-                name: "WorkspaceId",
-                table: "Connections",
-                type: "bigint",
-                nullable: true);
-
+            // First, because their foreign keys lock Users, the busiest table: a wait for it holds
+            // up nothing else yet.
             migrationBuilder.CreateTable(
                 name: "Workspaces",
                 columns: table => new
@@ -133,6 +95,54 @@ namespace PrintLogApi.Migrations
                         principalTable: "Workspaces",
                         principalColumn: "Id");
                 });
+
+            migrationBuilder.AddColumn<long>(
+                name: "WorkspaceId",
+                table: "WebhookSubscriptions",
+                type: "bigint",
+                nullable: true);
+
+            migrationBuilder.AddColumn<long>(
+                name: "WorkspaceId",
+                table: "UserApiKeys",
+                type: "bigint",
+                nullable: true);
+
+            migrationBuilder.AddColumn<long>(
+                name: "WorkspaceId",
+                table: "SpoolmanConnections",
+                type: "bigint",
+                nullable: true);
+
+            migrationBuilder.AddColumn<long>(
+                name: "WorkspaceId",
+                table: "Projects",
+                type: "bigint",
+                nullable: true);
+
+            migrationBuilder.AddColumn<long>(
+                name: "WorkspaceId",
+                table: "Printers",
+                type: "bigint",
+                nullable: true);
+
+            migrationBuilder.AddColumn<long>(
+                name: "WorkspaceId",
+                table: "Filaments",
+                type: "bigint",
+                nullable: true);
+
+            migrationBuilder.AddColumn<long>(
+                name: "WorkspaceId",
+                table: "DeviceGrants",
+                type: "bigint",
+                nullable: true);
+
+            migrationBuilder.AddColumn<long>(
+                name: "WorkspaceId",
+                table: "Connections",
+                type: "bigint",
+                nullable: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Memberships_InvitedById",

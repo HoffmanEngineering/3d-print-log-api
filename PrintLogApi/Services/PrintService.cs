@@ -53,11 +53,6 @@ public sealed class PrintService(
         context.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).FirstOrDefaultAsync(ct);
 
     /// <summary>
-    /// Whether <paramref name="userId"/> may link these spools to a print on
-    /// <paramref name="printerId"/>: each must be in the printer's workspace and their role there
-    /// must allow using spools (spec section 4).
-    /// </summary>
-    /// <summary>
     /// Whether a print on <paramref name="printerId"/> may belong to <paramref name="projectId"/>:
     /// the project must be in the printer's workspace and <paramref name="userId"/> a member
     /// there (spec section 4). A printer with no workspace fits no project.
@@ -68,6 +63,11 @@ public sealed class PrintService(
             && context.Printers.Any(pr => pr.Id == printerId && pr.WorkspaceId == p.WorkspaceId)
             && context.Memberships.Any(m => m.WorkspaceId == p.WorkspaceId && m.UserId == userId), ct);
 
+    /// <summary>
+    /// Whether <paramref name="userId"/> may link these spools to a print on
+    /// <paramref name="printerId"/>: each must be in the printer's workspace and their role there
+    /// must allow using spools (spec section 4).
+    /// </summary>
     private async Task<bool> CanUseSpoolsOnPrinterAsync(long userId, long printerId, IEnumerable<Guid> filamentIds, CancellationToken ct = default)
     {
         var ids = filamentIds.Distinct().ToList();

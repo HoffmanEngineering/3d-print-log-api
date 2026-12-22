@@ -8,7 +8,7 @@ namespace PrintLogApi.Workspaces;
 
 /// <summary>
 /// What one catch-up run filled in, and how many owned rows still have no workspace afterwards
-/// (rows a lists, sync, webhooks and usage cannot see until they get one).
+/// (rows that lists, sync, webhooks and usage cannot see until they get one).
 /// </summary>
 public sealed record WorkspaceCatchUpResult(int Workspaces, int Rows, int Unassigned);
 
@@ -18,11 +18,15 @@ public sealed record WorkspaceCatchUpResult(int Workspaces, int Rows, int Unassi
 /// no personal workspace and a null <c>WorkspaceId</c>. One run before the app serves requests
 /// (hosted services registered in <c>Startup</c> start before the server), one more ten minutes
 /// later for the old instance's last requests. Each statement touches only what is still
-/// missing, so a run with nothing to do changes nothing.
+/// missing, so a run with nothing to do changes nothing. Outside Production the app migrates
+/// itself in <c>Startup.Configure</c>, after hosted services start, and no previous release is
+/// writing: the first run is skipped there, since it would only retry against a database that
+/// may not exist yet and delay startup.
 /// </summary>
 public sealed class WorkspaceCatchUpService(
     IServiceScopeFactory scopes,
     TelemetryClient telemetry,
+    IHostEnvironment environment,
     ILogger<WorkspaceCatchUpService> logger) : IHostedService, IDisposable
 {
     private static readonly TimeSpan SecondRunDelay = TimeSpan.FromMinutes(10);
@@ -35,8 +39,9 @@ public sealed class WorkspaceCatchUpService(
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        using (var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stopping.Token))
+        if (environment.IsProduction())
         {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stopping.Token);
             limit.CancelAfter(FirstRunLimit);
             await RunLoggedAsync(limit.Token);
         }
@@ -99,7 +104,6 @@ public sealed class WorkspaceCatchUpService(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !_stopping.IsCancellationRequested)
         {
-            // In Development the first run can come before Startup applies migrations.
             logger.LogError(ex, "Workspace catch-up failed");
         }
     }
