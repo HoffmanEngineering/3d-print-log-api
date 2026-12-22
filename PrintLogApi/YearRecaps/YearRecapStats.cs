@@ -1,7 +1,7 @@
 ﻿namespace PrintLogApi.YearRecaps;
 
 /// <summary>
-/// One user's year in prints (spec §5.2), stored as <c>YearRecap.StatsJson</c>. Every figure the
+/// One user's year recap (spec §5.2), stored as <c>YearRecap.StatsJson</c>. Every figure the
 /// data may not support is nullable, and the UI skips a slide whose data is absent. Bump
 /// <see cref="SchemaVersion"/> when a field's meaning changes.
 /// </summary>

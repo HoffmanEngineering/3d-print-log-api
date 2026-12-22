@@ -206,7 +206,7 @@ unless they pass their expiry first (they then end as `Skipped(expired)`).
 
 ## Year recap
 
-Year in Prints snapshots are written by `YearRecapJob`, not by the email pipeline, but the
+Year recap ("Sliced") snapshots are written by `YearRecapJob`, not by the email pipeline, but the
 year-recap email reads them, so they are run from here.
 
 **Turning it on.** Set `YearRecap__Enabled=true` in App Service (it ships `false`). The same
