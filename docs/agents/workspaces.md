@@ -101,7 +101,8 @@ before the app serves requests.
 
 The migrations are split for the same reason: `AddWorkspaces` is schema only, so its locks on the
 live tables are short, and each waits at most 5 s for its lock (`Users` first, since the new tables'
-foreign keys lock it too) before the migration fails and rolls back. Rerun the deploy if it does.
+foreign keys lock it too), then the migration rolls back and EF retries it after a pause. If the
+retries run out, the deploy fails with nothing applied: rerun it.
 `BackfillWorkspaces` builds the `WorkspaceId` indexes online and fills
 rows in batches of 2,000, outside any transaction.
 
