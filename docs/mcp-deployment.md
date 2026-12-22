@@ -59,7 +59,7 @@ and its default bearer scheme are untouched.
 ## Revoking access
 
 - A single user: revoke `PrintLog AI Connector` under their Auth0 **Authorized Applications**,
-  or use the in-app **Settings → Connected AI Agents → Disconnect all AI agents**
+  or use the in-app **Settings → Connected Agents → Disconnect all AI agents**
   (calls `DELETE /api/connected-agents/{grantId}`). Already-issued access tokens remain valid
   until expiry (≤ 1 hour).
 - All users / kill switch: disable the MCP API in Auth0 (rejects new tokens) and/or remove the

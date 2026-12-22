@@ -59,6 +59,13 @@ signups
 | order by Cohort desc, SignedUp desc
 ```
 
+## The short first-print form
+
+A new user's print form opens with only the main fields. The UI logs
+`EditPrintDetail_ShortFormShown` (with `prefilled`, true when a slicer or G-code file filled it in)
+and `EditPrintDetail_AllFieldsShown` when they open the full form. If most users who see the short
+form open the full one, it is hiding something they need.
+
 ## Caveats
 
 - **Data starts at the release.** `UserSignedUp` gained `UserId` and `identityProvider` custom

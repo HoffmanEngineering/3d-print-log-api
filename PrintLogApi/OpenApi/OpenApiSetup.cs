@@ -53,7 +53,7 @@ After creating an account on the 3D Print Log website, create an API key using t
 - Copy the new 32-character key.
    - Note: The API Key cannot be retrieved after you leave the page, so copy it to a secure location, otherwise you will have to generate a new key
 
-The API key can be used either by adding a **X-Api-Key header** with the key, or by including a **api_key query param** to each request. A few account-management endpoints (registering push devices, reading the account's email address) accept only an OAuth token, and say so in their security requirements.
+The API key can be used either by adding a **X-Api-Key header** with the key, or by including a **api_key query param** to each request. Account-management endpoints (such as API keys, webhooks, paired devices, bridges, the subscription, registering push devices and the account's email address) accept only an OAuth token, and say so in their security requirements.
 
 ### OAuth 2.0
 
