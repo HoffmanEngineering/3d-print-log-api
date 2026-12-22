@@ -11,9 +11,10 @@ namespace PrintLogApi.Migrations
     /// keys scan their table once (all nulls). Each statement takes a schema lock on its live table,
     /// held until the migration commits, and the new tables' foreign keys take one on Users too: nine
     /// live tables. A lock waiting behind a slow query holds up that table's other queries, so each
-    /// wait is limited to five seconds. Past that the migration fails and rolls back whole, and the
-    /// deploy can simply run again; without the limit the wait could last the bundle's 900 s command
-    /// timeout. Still, release at a quiet hour.
+    /// wait is limited to five seconds. Past that the migration rolls back whole, letting the queue
+    /// through, and EF's retry policy tries it again after a pause; when the retries run out the
+    /// deploy fails with nothing applied and can simply run again. Without the limit the wait could
+    /// last the bundle's 900 s command timeout. Still, release at a quiet hour.
     /// The WorkspaceId indexes and the backfill are in <see cref="BackfillWorkspaces"/>, outside
     /// any transaction, so none of them run while these locks are held.
     /// </summary>
