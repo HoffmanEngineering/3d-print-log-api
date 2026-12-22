@@ -52,6 +52,29 @@ public class CrossTenantIsolationTests(CustomWebApplicationFactory factory) : IC
         Assert.True(leaks.Count == 0, "Responses containing the victim's data:\n" + string.Join("\n", leaks));
     }
 
+    /// <summary>
+    /// The control for the sweep above: the same reads sent by the victim do return the marker. If
+    /// authentication, the seeding or the route mapping broke, the stranger's sweep would pass
+    /// having proved nothing.
+    /// </summary>
+    [Fact]
+    public async Task TheSameReads_SentByTheVictim_DoReturnTheirData()
+    {
+        var victim = await SeedVictimAsync();
+
+        var (own, _) = await SweepAsync(victim, new Attacker(victim.OAuthUserId, victim.UserId, victim.PrinterId), readsOnly: true);
+
+        foreach (var url in new[]
+                 {
+                     $"/api/Printers/{victim.PrinterId}", $"/api/Prints/{victim.PrintId}", $"/api/Prints/{victim.PrintId}/files",
+                     $"/api/Filaments/{victim.FilamentId}", $"/api/Projects/{victim.ProjectId}", "/api/Prints/summary",
+                 })
+        {
+            Assert.Contains(own, line => line.StartsWith($"GET {url} (", StringComparison.OrdinalIgnoreCase));
+        }
+        Assert.True(own.Count >= 30, $"Only {own.Count} reads returned the victim's own data:\n" + string.Join("\n", own));
+    }
+
     [Fact]
     public async Task EveryAuthenticatedEndpoint_LeavesTheVictimsRowsUnchanged()
     {
@@ -186,6 +209,66 @@ public class CrossTenantIsolationTests(CustomWebApplicationFactory factory) : IC
         await AssertSpoolNotLoadedOnAsync(attacker.PrinterId, victim.FilamentId);
     }
 
+    /// <summary>
+    /// Writes the sweep cannot vouch for, because its empty body is refused before any ownership
+    /// check. Each is sent by the stranger, then unchanged by the owner, whose success shows that it
+    /// was the owner check, and not the body, that refused the stranger.
+    /// </summary>
+    [Theory]
+    [InlineData("complete")]
+    [InlineData("claim")]
+    [InlineData("comment")]
+    [InlineData("print-status")]
+    [InlineData("print-image-reorder")]
+    [InlineData("print-image-default")]
+    [InlineData("load-slot")]
+    [InlineData("unload-slot")]
+    [InlineData("printer-image-reorder")]
+    [InlineData("spool-active")]
+    [InlineData("spool-image-reorder")]
+    [InlineData("project-image-reorder")]
+    [InlineData("add-maintenance")]
+    [InlineData("edit-maintenance")]
+    public async Task ValidWrite_ByAStranger_IsRefused_AndByTheOwner_Succeeds(string write)
+    {
+        var (victim, attacker) = await SeedBothAsync();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            // Only a running print can be completed or claimed, and only one that takes comments
+            // can be commented on.
+            await scope.ServiceProvider.GetRequiredService<PrintLogContext>().Prints.Where(p => p.Id == victim.PrintId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, Print.PrintStatus.Printing).SetProperty(p => p.AllowComments, true), Ct);
+        }
+
+        var print = $"/api/Prints/{victim.PrintId}";
+        var printer = $"/api/Printers/{victim.PrinterId}";
+        var (method, url, body) = write switch
+        {
+            "complete" => (HttpMethod.Post, $"{print}/complete", (object?)new { status = (int)Print.PrintStatus.Success }),
+            "claim" => (HttpMethod.Post, $"{print}/claim", new { externalSource = "isolation-test", externalId = Guid.NewGuid().ToString("N") }),
+            "comment" => (HttpMethod.Post, $"{print}/comment", new { body = "taken" }),
+            "print-status" => (HttpMethod.Put, $"{print}/status/Failed", null),
+            "print-image-reorder" => (HttpMethod.Put, $"{print}/images/reorder", new { images = new[] { new { imageId = victim.PrintImageId, displayOrder = 3 } } }),
+            "print-image-default" => (HttpMethod.Post, $"{print}/image/{victim.PrintImageId}/set-as-default", null),
+            "load-slot" => (HttpMethod.Put, $"{printer}/slots/0", new { filamentId = victim.FilamentId }),
+            "unload-slot" => (HttpMethod.Delete, $"{printer}/slots/0", null),
+            "printer-image-reorder" => (HttpMethod.Put, $"{printer}/images/reorder", new[] { victim.PrinterImageId }),
+            "spool-active" => (HttpMethod.Put, $"/api/Filaments/{victim.FilamentId}/active", new { isActive = false }),
+            "spool-image-reorder" => (HttpMethod.Put, $"/api/Filaments/{victim.FilamentId}/images/reorder", new[] { victim.FilamentImageId }),
+            "project-image-reorder" => (HttpMethod.Put, $"/api/Projects/{victim.ProjectId}/images/reorder", new[] { victim.ProjectImageId }),
+            "add-maintenance" => (HttpMethod.Post, "/api/PrinterMaintenance", NewMaintenance(Guid.Empty)),
+            "edit-maintenance" => (HttpMethod.Put, $"/api/PrinterMaintenance/{victim.MaintenanceId}", NewMaintenance(victim.MaintenanceId)),
+            _ => throw new ArgumentOutOfRangeException(nameof(write), write, null),
+        };
+        object NewMaintenance(Guid id) =>
+            new { id, printerId = victim.PrinterId, done = true, date = DateTimeOffset.UtcNow, category = "Taken", description = "taken" };
+
+        await AssertRefusedAndUnchangedAsync(victim, attacker, method, url, body);
+
+        var owner = await SendAsync(new Attacker(victim.OAuthUserId, victim.UserId, victim.PrinterId), method, url, body);
+        Assert.True(owner.IsSuccessStatusCode, $"The owner's {method} {url} returned {(int)owner.StatusCode}: {await owner.Content.ReadAsStringAsync(Ct)}");
+    }
+
     // ---- Visitor reads that must keep working ----
 
     [Fact]
@@ -222,7 +305,7 @@ public class CrossTenantIsolationTests(CustomWebApplicationFactory factory) : IC
 
     private sealed record Attacker(string OAuthUserId, long UserId, long PrinterId);
 
-    private async Task<(List<string> Leaks, List<string> Unmapped)> SweepAsync(VictimIds victim, Attacker attacker)
+    private async Task<(List<string> Leaks, List<string> Unmapped)> SweepAsync(VictimIds victim, Attacker attacker, bool readsOnly = false)
     {
         var leaks = new List<string>();
         var unmapped = new SortedSet<string>();
@@ -263,7 +346,7 @@ public class CrossTenantIsolationTests(CustomWebApplicationFactory factory) : IC
             {
                 // Writes without a victim id in the route act on the caller's own data (and some
                 // would deactivate the caller or call Stripe); only reads are swept there.
-                if (method != "GET" && !targetsVictim)
+                if (method != "GET" && (readsOnly || !targetsVictim))
                 {
                     continue;
                 }
@@ -362,7 +445,7 @@ public class CrossTenantIsolationTests(CustomWebApplicationFactory factory) : IC
             case "discoveredid" or "commentid":
                 return (Nothing, false);
             case "fileid":
-                return (Guid.NewGuid().ToString(), false);
+                return (Victim(v.AttachmentId), true);
             case "newstatus":
                 return ("Success", false);
             case "uid":
@@ -487,6 +570,8 @@ public class CrossTenantIsolationTests(CustomWebApplicationFactory factory) : IC
             + $"{await db.PrinterImages.CountAsync(i => i.PrinterId == v.PrinterId, Ct)} "
             + $"{await db.FilamentImages.CountAsync(i => i.FilamentId == v.FilamentId, Ct)} "
             + $"{await db.ProjectImages.CountAsync(i => i.ProjectId == v.ProjectId, Ct)}");
+        s.AppendLine($"defaults {await db.PrintImages.CountAsync(i => i.PrintId == v.PrintId && i.IsDefault, Ct)} "
+            + $"attachments {await db.PrintAttachments.CountAsync(a => a.PrintId == v.PrintId, Ct)}");
         s.AppendLine($"comments {await db.PrintComments.CountAsync(c => c.PrintId == v.PrintId, Ct)}");
         var connection = await db.Connections.AsNoTracking().SingleOrDefaultAsync(c => c.Id == v.ConnectionId, Ct);
         s.AppendLine($"connection {connection?.DisplayName} {connection?.PrinterId}");

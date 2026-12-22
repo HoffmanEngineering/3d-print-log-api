@@ -203,14 +203,26 @@ public class PersonalWorkspaceTests(CustomWebApplicationFactory factory) : IClas
         var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
         var (user, printerId, filamentId, projectId) = await SeedRowsWithoutWorkspaceAsync(db);
 
-        await NewCatchUp().RunOnceAsync(Ct);
+        var result = await NewCatchUp().RunOnceAsync(Ct);
 
+        // The number the release checklist reads from the WorkspaceCatchUp event.
+        Assert.Equal(0, result.Unassigned);
         var workspace = await db.Workspaces.AsNoTracking().SingleAsync(w => w.CreatedById == user.Id, Ct);
         Assert.Equal(WorkspaceKind.Personal, workspace.Kind);
         Assert.Equal(1, await db.Memberships.CountAsync(m => m.UserId == user.Id && m.WorkspaceId == workspace.Id && m.Role == WorkspaceRole.Owner, Ct));
         Assert.Equal(workspace.Id, await db.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).SingleAsync(Ct));
         Assert.Equal(workspace.Id, await db.Filaments.Where(f => f.Id == filamentId).Select(f => f.WorkspaceId).SingleAsync(Ct));
         Assert.Equal(workspace.Id, await db.Projects.Where(p => p.Id == projectId).Select(p => p.WorkspaceId).SingleAsync(Ct));
+    }
+
+    [Fact]
+    public async Task ForUser_DeletedAccount_IsWorkspaceNotFound()
+    {
+        // A token outlives its account, so its requests keep arriving with the deleted user's id.
+        using var scope = _factory.Services.CreateScope();
+        var callers = scope.ServiceProvider.GetRequiredService<IWorkspaceCallers>();
+
+        await Assert.ThrowsAsync<WorkspaceNotFoundException>(() => callers.ForUserAsync(long.MaxValue, null, Ct));
     }
 
     [Fact]
@@ -225,7 +237,7 @@ public class PersonalWorkspaceTests(CustomWebApplicationFactory factory) : IClas
         var afterFirst = await db.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).SingleAsync(Ct);
         var second = await catchUp.RunOnceAsync(Ct);
 
-        Assert.Equal(new WorkspaceCatchUpResult(0, 0), second);
+        Assert.Equal((0, 0), (second.Workspaces, second.Rows));
         Assert.Equal(1, await db.Workspaces.CountAsync(w => w.CreatedById == user.Id, Ct));
         Assert.Equal(afterFirst, await db.Printers.Where(p => p.Id == printerId).Select(p => p.WorkspaceId).SingleAsync(Ct));
     }
@@ -295,6 +307,7 @@ public class PersonalWorkspaceTests(CustomWebApplicationFactory factory) : IClas
     private WorkspaceCatchUpService NewCatchUp() => new(
         _factory.Services.GetRequiredService<IServiceScopeFactory>(),
         _factory.Services.GetRequiredService<TelemetryClient>(),
+        _factory.Services.GetRequiredService<IHostEnvironment>(),
         NullLogger<WorkspaceCatchUpService>.Instance);
 
     private static async Task<User> NewUserAsync(PrintLogContext db, string? displayName = null, int lastSpoolNumber = 0)

@@ -59,6 +59,10 @@ namespace PrintLogApi.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // AddWorkspaces limited lock waits for its own schema changes. An online build may
+            // wait longer than that for its short final lock without blocking anyone for long.
+            migrationBuilder.Sql("SET LOCK_TIMEOUT -1;", suppressTransaction: true);
+
             foreach (var index in Indexes)
             {
                 var create = $"CREATE {(index.Unique ? "UNIQUE " : "")}INDEX [{index.Name}] ON [{index.Table}] ({index.Columns})" +
