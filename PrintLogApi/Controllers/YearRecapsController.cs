@@ -9,7 +9,7 @@ using PrintLogApi.YearRecaps;
 namespace PrintLogApi.Controllers;
 
 /// <summary>
-/// Year in Prints: the signed-in user's yearly recap, its print of the year and its public toggle,
+/// The year recap ("Sliced"): the signed-in user's yearly recap, its print of the year and its public toggle,
 /// and (anonymously) the recaps their owners made public.
 /// </summary>
 [Route("api/YearRecaps")]

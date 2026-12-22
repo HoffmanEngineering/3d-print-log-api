@@ -44,13 +44,13 @@ public static class YearRecapTemplates
 {
     public const string ConnectLabel = "Connect a printer so prints log themselves";
 
-    public static string CtaLabel(YearRecapEmailModel m) => $"See your {m.Year} in prints";
+    public static string CtaLabel(YearRecapEmailModel m) => $"See your {m.Year}, sliced";
 
     public static string Subject(YearRecapEmailModel m) => m.Variant == YearRecapVariant.Light
-        ? $"Your {m.Year} in prints, and what 3D Print Log users made together"
-        : $"Your {m.Year} in prints: {EmailFormat.Count(m.PrintCount, "print", "prints")}, {HoursPhrase(m.PrintHours)}";
+        ? $"Your {m.Year}, sliced, plus what 3D Print Log users made together"
+        : $"Your {m.Year}, sliced: {EmailFormat.Count(m.PrintCount, "print", "prints")}, {HoursPhrase(m.PrintHours)}";
 
-    public static string Headline(YearRecapEmailModel m) => $"Your {m.Year} in prints";
+    public static string Headline(YearRecapEmailModel m) => $"Your {m.Year}, sliced";
 
     /// <summary>It goes out in mid-December, so it never says the year is over.</summary>
     public static string Intro(YearRecapEmailModel m) => $"Here's your {m.Year.ToString(CultureInfo.InvariantCulture)} so far. You're {Article(m.PersonaTitle)}.";

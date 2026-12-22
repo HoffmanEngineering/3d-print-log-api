@@ -18,7 +18,7 @@ Badges earned in December:
 - Prolific Printer (Silver PLA)
 - Marathon (Bronze PLA)
 
-Your full 2026 is ready. See your year in prints: https://www.3dprintlog.test/year/2026
+Your full 2026 is ready. See your year, sliced: https://www.3dprintlog.test/year/2026
 
 See your full stats: https://www.3dprintlog.test/analytics
 

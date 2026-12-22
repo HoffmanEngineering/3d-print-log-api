@@ -3,7 +3,7 @@
 namespace PrintLogApi.Models;
 
 /// <summary>
-/// One user's "Year in Prints" snapshot for one calendar year (their local year, measured on
+/// One user's year recap ("Sliced") snapshot for one calendar year (their local year, measured on
 /// <c>Print.StartDate</c>). Written by <c>YearRecapJob</c> nightly and, for a first visit, on
 /// request; everything that shows a recap (page, images, email) reads this row and never computes
 /// across users at request time.

@@ -26,8 +26,8 @@ public sealed record RecapImageModel(
     byte[]? FeaturedImage);
 
 /// <summary>
-/// Draws the Year in Prints share images (spec §9) with SkiaSharp: a brand gradient, the persona
-/// art, "{Year} in prints" and the display name, three headline stats, the palette strip, the
+/// Draws the year recap (Sliced) share images (spec §9) with SkiaSharp: a brand gradient, the persona
+/// art, "{Year}, Sliced" and the display name, three headline stats, the palette strip, the
 /// featured photo cropped to cover when there is one, and the wordmark. Every optional part may
 /// be missing. Text that does not fit is shrunk, then cut with an ellipsis.
 /// </summary>
@@ -38,6 +38,12 @@ public static class YearRecapImageRenderer
     public const int SocialWidth = 1200;
     public const int SocialHeight = 630;
     public const int SocialJpegQuality = 85;
+
+    /// <summary>
+    /// Part of the cached image's blob name (<see cref="YearRecapImageStore"/>). Bump it whenever
+    /// the drawn text or layout changes, or images already in blob storage keep the old look.
+    /// </summary>
+    public const string LayoutVersion = "sliced-1";
 
     private const string Wordmark = "3dprintlog.com";
 
@@ -107,7 +113,7 @@ public static class YearRecapImageRenderer
         const float center = StoryWidth / 2f;
 
         DrawPersona(canvas, m.PersonaKey, m.PersonaTitle, center, 300, 170);
-        DrawText(canvas, $"{m.Year} in prints", center, 620, width, 96, bold: true, SKColors.White, SKTextAlign.Center);
+        DrawText(canvas, $"{m.Year}, Sliced", center, 620, width, 96, bold: true, SKColors.White, SKTextAlign.Center);
         DrawText(canvas, m.DisplayName, center, 710, width, 56, bold: false, Soft, SKTextAlign.Center);
         DrawText(canvas, m.PersonaTitle, center, 800, width, 60, bold: true, Accent, SKTextAlign.Center);
 
@@ -147,7 +153,7 @@ public static class YearRecapImageRenderer
         var width = right - margin;
 
         DrawPersona(canvas, m.PersonaKey, m.PersonaTitle, margin + 62, margin + 62, 62);
-        DrawText(canvas, $"{m.Year} in prints", margin + 150, margin + 56, right - margin - 150, 52, bold: true, SKColors.White, SKTextAlign.Left);
+        DrawText(canvas, $"{m.Year}, Sliced", margin + 150, margin + 56, right - margin - 150, 52, bold: true, SKColors.White, SKTextAlign.Left);
         DrawText(canvas, m.DisplayName, margin + 150, margin + 108, right - margin - 150, 34, bold: false, Soft, SKTextAlign.Left);
         DrawText(canvas, m.PersonaTitle, margin, 262, width, 44, bold: true, Accent, SKTextAlign.Left);
 

@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 namespace PrintLogApi.YearRecaps;
 
 /// <summary>
-/// Nightly Year in Prints snapshots (spec §5.1), shaped like <c>PrinterPopularityJob</c>. The
+/// Nightly year recap ("Sliced") snapshots (spec §5.1), shaped like <c>PrinterPopularityJob</c>. The
 /// first tick, fifteen minutes after start (clear of <c>PrinterPopularityJob</c> and
 /// <c>PendingUserDeletionJob</c> at five and <c>CuraSettingsRetentionJob</c> at ten, which have
 /// timed out together on S0), runs whenever no run has completed today (UTC), judged by the

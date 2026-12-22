@@ -55,7 +55,7 @@ index's filter (`CuraSettingsRetentionSqlServerTranslationTests`). A form opened
 upload gets a 404 from `GET /api/Cura/settings`, and a print created with an expired id still
 saves, just without slicer-plugin provenance (`ApplyProvenance`).
 
-`YearRecapJob` (Year in Prints, nightly at `YearRecap:RunHourUtc`) takes the next free start offset:
+`YearRecapJob` (the year recap, nightly at `YearRecap:RunHourUtc`) takes the next free start offset:
 fifteen minutes, after `PrinterPopularityJob` and `PendingUserDeletionJob` at five and the retention
 job at ten. A new job takes another offset rather than sharing one. It pauses `PerUserDelay`
 (100 ms) after each user and `BatchDelay` (5 s) after each batch, and stops after `MaxRunDuration`

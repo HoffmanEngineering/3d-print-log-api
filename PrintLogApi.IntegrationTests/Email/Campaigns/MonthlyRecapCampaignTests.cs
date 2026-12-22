@@ -291,7 +291,7 @@ public class MonthlyRecapCampaignTests : IClassFixture<CustomWebApplicationFacto
     {
         var email = (await RenderAsync(await UserWithRecapAsync(12, recap: true), "2026-12", NewYearSend))!;
 
-        Assert.Contains("Your full 2026 is ready. See your year in prints: https://www.3dprintlog.test/year/2026?utm_source=email&utm_medium=email&utm_campaign=monthly-recap&utm_content=2026-12", email.Text);
+        Assert.Contains("Your full 2026 is ready. See your year, sliced: https://www.3dprintlog.test/year/2026?utm_source=email&utm_medium=email&utm_campaign=monthly-recap&utm_content=2026-12", email.Text);
         Assert.Contains("Your full 2026 is ready.", EmailLayoutRenderingTests.VisibleText(email.Html));
     }
 
