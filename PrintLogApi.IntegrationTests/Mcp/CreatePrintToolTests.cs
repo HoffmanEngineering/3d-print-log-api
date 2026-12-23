@@ -64,4 +64,26 @@ public class CreatePrintToolTests : IClassFixture<McpDataWebApplicationFactory>
 
         Assert.True(stillLoaded, "logging a print must not unload previously-loaded filaments");
     }
+
+    [Fact]
+    public async Task CreatePrint_EmitsPrintAdded_OnceForARetriedKey()
+    {
+        await using var client = await _factory.ConnectAsync(IntegrationTestSeeder.TestUserOAuthId, ReadWrite);
+        _factory.Telemetry.Clear();
+
+        for (var i = 0; i < 2; i++)
+        {
+            var result = await client.CallToolAsync("create_print", new Dictionary<string, object?>
+            {
+                ["title"] = "Telemetry check",
+                ["printerId"] = McpTestData.SearchPrinterId,
+                ["status"] = "Success",
+                ["idempotencyKey"] = "tool-telemetry",
+            }, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.True(result.IsError != true);
+        }
+
+        var added = Assert.Single(_factory.Telemetry.Events("PrintAdded"));
+        Assert.Equal("Mcp", added.Properties["Source"]);
+    }
 }

@@ -90,6 +90,30 @@ public class PrintEventPipelineTests : IClassFixture<CustomWebApplicationFactory
 
     #endregion
 
+    #region First-print telemetry
+
+    [Fact]
+    public async Task Started_EmitsPrintAddedOnce_ForNotifierAndOctoPrint()
+    {
+        var printerId = await CreatePrinterAsync();
+        var run = NewRun();
+        var hash = NewHash();
+        _factory.Telemetry.Clear();
+
+        // Each start is delivered twice: a redelivery creates no print, so it is not counted.
+        for (var i = 0; i < 2; i++)
+        {
+            (await PostNotifierAsync("moonraker-notifier-started.json", printerId, run)).EnsureSuccessStatusCode();
+            (await PostOctoPrintAsync("octoprint-print-started.json", printerId, run, hash)).EnsureSuccessStatusCode();
+        }
+
+        var events = _factory.Telemetry.Events("PrintAdded").ToList();
+        Assert.Equal(["Moonraker", "OctoPrint"], events.Select(e => e.Properties["Source"]).Order());
+        Assert.All(events, e => Assert.False(string.IsNullOrEmpty(e.Context.User.AuthenticatedUserId)));
+    }
+
+    #endregion
+
     #region OctoPrint webhook, recorded payloads
 
     [Fact]

@@ -65,7 +65,7 @@ serves no submission asset itself.
       **Connecting an AI Assistant (MCP)** section covering opt-in authorization, what is and isn't
       sent (no photos or comments), creator-only scope, create/edit-but-never-delete, that **the AI
       provider's own policy governs the data once it arrives** including possible model training,
-      immediate revocation via Settings → Connected AI Agents, and exactly what telemetry we keep
+      immediate revocation via Settings → Connected Agents, and exactly what telemetry we keep
       (tool name, outcome, duration, irreversible account hash — never request contents); a
       **Data Retention and Deletion** section using the real 24-hour deactivation behaviour; and a
       **Contact Us** section with `hello@3dprintlog.com`. Also fixed two pre-existing boilerplate

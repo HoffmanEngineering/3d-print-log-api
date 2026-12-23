@@ -1083,7 +1083,7 @@ public class PrintsController(
                 return Ok(body);
             }
 
-            telemetry.TrackEvent("PrintAdded");
+            telemetry.TrackEvent("PrintAdded", new Dictionary<string, string> { ["Source"] = newPrint.Source.ToString() });
 
             cacheVersionService.InvalidateUserCache(userId.Value);
 

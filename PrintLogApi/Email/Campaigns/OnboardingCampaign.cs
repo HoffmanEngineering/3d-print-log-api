@@ -182,6 +182,7 @@ public sealed class OnboardingCampaign(
             Link("/docs/octoprint-webhook"),
             Link("/docs/klipper"),
             Link("/docs/slic3r-uploader"),
-            Link("/prints/new/edit"));
+            // The list, not the new-print form: only the list can import G-code.
+            Link("/prints"));
     }
 }
