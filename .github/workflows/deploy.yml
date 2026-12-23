@@ -414,20 +414,23 @@ jobs:
   # Registry versions are immutable, and server.json's version tracks the listing, not the API
   # release. So most releases find their version already published and skip; a release fails only
   # when server.json changed without a version bump, which would otherwise be silently dropped.
-  publish-mcp-registry:
+  #
+  # The decision is its own job, outside the 'mcp-registry' environment: it reads only the public
+  # registry, so it needs neither the key nor the reviewer. Gating the whole job meant every
+  # release asked for an approval that nobody gave for a skip, and each such run sat "waiting"
+  # for 30 days and then failed, which made a good deploy look like a failed one.
+  check-mcp-registry:
     needs: deploy
     if: vars.MCP_REGISTRY_PUBLISH == 'true'
     runs-on: ubuntu-latest
-    environment: mcp-registry
+    timeout-minutes: 5
     permissions:
       contents: read
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
 
     env:
       REGISTRY_URL: https://registry.modelcontextprotocol.io
-      # Pinned with its checksum from the release's registry_<version>_checksums.txt. To upgrade,
-      # change both from https://github.com/modelcontextprotocol/registry/releases.
-      MCP_PUBLISHER_VERSION: 1.8.1
-      MCP_PUBLISHER_SHA256: a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc
 
     steps:
       - uses: actions/checkout@v7
@@ -461,8 +464,27 @@ jobs:
               ;;
           esac
 
+  publish-mcp-registry:
+    needs: check-mcp-registry
+    if: needs.check-mcp-registry.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: mcp-registry
+    permissions:
+      contents: read
+
+    env:
+      REGISTRY_URL: https://registry.modelcontextprotocol.io
+      # Pinned with its checksum from the release's registry_<version>_checksums.txt. To upgrade,
+      # change both from https://github.com/modelcontextprotocol/registry/releases.
+      MCP_PUBLISHER_VERSION: 1.8.1
+      MCP_PUBLISHER_SHA256: a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: Install mcp-publisher
-        if: steps.check.outputs.publish == 'true'
         run: |
           ARCHIVE="mcp-publisher_linux_amd64.tar.gz"
           curl -fsSL -o "$ARCHIVE" \
@@ -471,7 +493,6 @@ jobs:
           tar xzf "$ARCHIVE" mcp-publisher
 
       - name: Publish to the MCP Registry
-        if: steps.check.outputs.publish == 'true'
         env:
           MCP_REGISTRY_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
         run: |
@@ -484,7 +505,6 @@ jobs:
           ./mcp-publisher logout
 
       - name: Verify the listing
-        if: steps.check.outputs.publish == 'true'
         run: |
           NAME=$(jq -r '.name' server.json)
           VERSION=$(jq -r '.version' server.json)
