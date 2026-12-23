@@ -132,8 +132,17 @@ public class TelemetryEventTests : IClassFixture<CustomWebApplicationFactory>
         var signedUp = Assert.Single(_factory.Telemetry.Events("UserSignedUp"));
         Assert.Equal("unknown", signedUp.Properties["identityProvider"]);
 
+        await DeleteUserAsync(scope, created.Id);
+    }
+
+    /// <summary>Sign-up also creates the personal workspace, whose foreign keys come first.</summary>
+    private static async Task DeleteUserAsync(IServiceScope scope, long userId)
+    {
         var context = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
-        await context.Users.Where(u => u.Id == created.Id).ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+        var ct = TestContext.Current.CancellationToken;
+        await context.Memberships.Where(m => m.UserId == userId).ExecuteDeleteAsync(ct);
+        await context.Workspaces.Where(w => w.CreatedById == userId).ExecuteDeleteAsync(ct);
+        await context.Users.Where(u => u.Id == userId).ExecuteDeleteAsync(ct);
     }
 
     [Fact]
@@ -152,8 +161,7 @@ public class TelemetryEventTests : IClassFixture<CustomWebApplicationFactory>
         Assert.Equal("google-oauth2", signedUp.Properties["identityProvider"]);
 
         // Tidy so the seeded user counts other tests rely on are unchanged.
-        var context = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
-        await context.Users.Where(u => u.Id == created.Id).ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+        await DeleteUserAsync(scope, created.Id);
     }
 }
 

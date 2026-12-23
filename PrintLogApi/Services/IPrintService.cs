@@ -108,7 +108,6 @@ public interface IPrintService
     /// </summary>
     Task<PagedList<GroupedFeedItemDto>> GetGroupedFeedPageAsync(GroupedFeedOrder order, int pageNumber, int pageSize);
 
-    Task<int> GetMaxImagesPerPrint(long userId);
     Task SetDefaultImage(long printId, int newDefaultImageId);
     Task<Print> UpdatePrint(long id, PutPrintDetailDto dto, long userId);
 

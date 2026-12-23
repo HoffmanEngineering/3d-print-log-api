@@ -2,6 +2,7 @@
 using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Print;
+using PrintLogApi.Services.PlanLimits;
 using FileModel = PrintLogApi.Models.File;
 
 namespace PrintLogApi.Services;
@@ -9,7 +10,8 @@ namespace PrintLogApi.Services;
 public class FileAttachmentService(
     PrintLogContext context,
     IMediaStorageQuotaService quota,
-    IBlobStorageService blobStorageService) : IFileAttachmentService
+    IBlobStorageService blobStorageService,
+    IPlanLimits planLimits) : IFileAttachmentService
 {
     private const string AttachmentContainer = "printattachments";
     private const long MaxFileSizeBytes = 200L * 1024 * 1024; // 200MB
@@ -25,8 +27,8 @@ public class FileAttachmentService(
         if (print.CreatedById != userId)
             throw new ForbiddenException("You do not own this print.");
 
-        await AssertProAsync(userId);
-        await AssertFileQuotaAsync(printId, userId, request.SizeBytes);
+        var plan = await AssertProAsync(print);
+        await AssertFileQuotaAsync(printId, plan, request.SizeBytes);
         AssertAllowedExtension(request.FileName);
 
         var blobName = $"{printId}/{Guid.NewGuid()}{GetExtension(request.FileName)}";
@@ -48,7 +50,7 @@ public class FileAttachmentService(
         if (print.CreatedById != userId)
             throw new ForbiddenException("You do not own this print.");
 
-        await AssertProAsync(userId);
+        var plan = await AssertProAsync(print);
 
         // The client wrote the blob itself through a SAS URL, which can bound neither its size nor
         // stop it being confirmed twice, so nothing in the request is taken on trust. The path must
@@ -71,7 +73,7 @@ public class FileAttachmentService(
         // breaks a limit is deleted rather than left to count against nothing.
         try
         {
-            await AssertFileQuotaAsync(printId, userId, sizeBytes);
+            await AssertFileQuotaAsync(printId, plan, sizeBytes);
         }
         catch (BadRequestException)
         {
@@ -192,33 +194,44 @@ public class FileAttachmentService(
 
     // ── Private helpers ──────────────────────────────────────────────────
 
-    private async Task AssertProAsync(long userId)
-    {
-        var subscription = await context.Subscriptions
-            .Where(s => s.UserId == userId)
-            .AsNoTracking()
-            .SingleOrDefaultAsync();
+    /// <summary>The plan of the print's workspace, and the workspace whose storage it uses.</summary>
+    private sealed record AttachmentPlan(PlanLimitValues Limits, long WorkspaceId);
 
-        if (subscription?.Status != SubscriptionStatus.Active)
+    /// <summary>
+    /// Attachments follow the plan of the workspace the print's printer is in (spec section 8), so
+    /// a Free member of a sponsored workspace may attach files there and a Pro member of an
+    /// unsponsored one may not.
+    /// </summary>
+    private async Task<AttachmentPlan> AssertProAsync(Print print)
+    {
+        var printer = await context.Printers
+            .Where(p => p.Id == print.PrinterId)
+            .Select(p => new { p.WorkspaceId, p.UserId })
+            .SingleAsync();
+
+        var limits = PlanLimitValues.For(await planLimits.ForResourceAsync(printer.WorkspaceId, printer.UserId, CancellationToken.None));
+        if (limits.MaxFilesPerPrint <= 0)
             throw new ForbiddenException("File attachments require a Pro subscription.");
+
+        return new AttachmentPlan(limits, await quota.WorkspaceOfAsync(printer.WorkspaceId, printer.UserId));
     }
 
-    private async Task AssertFileQuotaAsync(long printId, long userId, long newFileSizeBytes)
+    private async Task AssertFileQuotaAsync(long printId, AttachmentPlan plan, long newFileSizeBytes)
     {
         // Per-print file count limit
         var fileCount = await context.PrintAttachments
             .Where(pa => pa.PrintId == printId)
             .CountAsync();
 
-        if (fileCount >= SubscriptionLimits.ProMaxFilesPerPrint)
-            throw new BadRequestException($"Maximum of {SubscriptionLimits.ProMaxFilesPerPrint} files per print allowed.");
+        if (fileCount >= plan.Limits.MaxFilesPerPrint)
+            throw new BadRequestException($"Maximum of {plan.Limits.MaxFilesPerPrint} files per print allowed.");
 
-        // Per-user storage quota. The per-print FILE COUNT ceiling above is
+        // Per-workspace storage quota. The per-print FILE COUNT ceiling above is
         // attachment-specific and stays here; the byte figure comes from the shared
         // calculator so it matches what the user is shown and what images are held to.
-        var usedBytes = await quota.GetUsedBytesAsync(userId);
+        var usedBytes = await quota.GetUsedBytesAsync(plan.WorkspaceId);
 
-        if (usedBytes + newFileSizeBytes > SubscriptionLimits.ProMaxFileStorageBytes)
+        if (usedBytes + newFileSizeBytes > plan.Limits.MaxFileStorageBytes)
             throw new BadRequestException("Storage quota exceeded. Delete files to free up space.");
 
         // Per-file size limit (also validated client-side and in the DTO range attribute)

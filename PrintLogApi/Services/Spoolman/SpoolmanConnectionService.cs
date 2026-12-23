@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using PrintLogApi.Email;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Spoolman;
+using PrintLogApi.Services.PlanLimits;
 
 namespace PrintLogApi.Services.Spoolman;
 
@@ -55,8 +56,9 @@ public interface ISpoolmanConnectionService
 /// printer once they disconnect the one that stayed active. A downgrade pauses rather than
 /// deletes, keeping the oldest active, and re-subscribing resumes everything it paused.</para>
 ///
-/// <para><b>"Is Pro"</b> is the direct query on <c>Subscriptions</c> used everywhere else (see
-/// <c>PrinterService.GetMaxImagesPerPrinter</c>), not a helper, so there is one definition.</para>
+/// <para><b>"Is Pro"</b> comes from <see cref="IPlanLimits"/>: the printer's workspace when a
+/// connection is made, and the user's own plan (their personal workspace's) for the per-user
+/// checks until connections are counted per workspace.</para>
 /// </summary>
 public sealed partial class SpoolmanConnectionService(
     PrintLogContext context,
@@ -66,6 +68,7 @@ public sealed partial class SpoolmanConnectionService(
     ISpoolmanCredentialCache credentials,
     TimeProvider clock,
     TelemetryClient telemetry,
+    IPlanLimits planLimits,
     ILogger<SpoolmanConnectionService> logger) : ISpoolmanConnectionService
 {
     public const int FreeConnectionLimit = 1;
@@ -82,14 +85,15 @@ public sealed partial class SpoolmanConnectionService(
     {
         var printer = await context.Printers
             .Where(p => p.Id == printerId && p.UserId == userId)
-            .Select(p => new { p.Id, p.Name, p.Make, p.Model, p.CatalogModelId })
+            .Select(p => new { p.Id, p.Name, p.Make, p.Model, p.CatalogModelId, p.WorkspaceId, p.UserId })
             .SingleOrDefaultAsync(ct);
         if (printer is null)
         {
             return null;
         }
 
-        if (!await IsProAsync(userId, ct))
+        // The printer's workspace decides whether the Free limit applies (spec section 8).
+        if (await planLimits.ForResourceAsync(printer.WorkspaceId, printer.UserId, ct) == PlanTier.Free)
         {
             // This printer's own connection does not count: reconnecting it is a rotation, which
             // must work on Free or a user who lost their secret could never recover.
@@ -311,8 +315,12 @@ public sealed partial class SpoolmanConnectionService(
         return networks;
     }
 
-    private Task<bool> IsProAsync(long userId, CancellationToken ct) =>
-        context.Subscriptions.AnyAsync(s => s.UserId == userId && s.Status == SubscriptionStatus.Active, ct);
+    /// <summary>
+    /// The user's own plan, which is their personal workspace's. The per-user checks (pausing on a
+    /// downgrade, the fair-use email) use it until connections are counted per workspace.
+    /// </summary>
+    private async Task<bool> IsProAsync(long userId, CancellationToken ct) =>
+        await planLimits.ForUserAsync(userId, ct) == PlanTier.Pro;
 
     private byte[] NetworkKey()
     {

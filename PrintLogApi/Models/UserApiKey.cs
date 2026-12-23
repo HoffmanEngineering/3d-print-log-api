@@ -11,6 +11,10 @@ public class UserApiKey : TimestampEntity
     [Required]
     public long UserId { get; set; }
 
+    /// <summary>Set for a workspace key (acts inside that workspace); null for a user key (acts as its user).</summary>
+    public long? WorkspaceId { get; set; }
+    public Workspace? Workspace { get; set; }
+
     [Required]
     [StringLength(100)]
     public string HashedKey { get; set; } = null!;

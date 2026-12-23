@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Authentication.Spoolman;
 using PrintLogApi.Extensions;
 using PrintLogApi.Services.Spoolman;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Controllers;
 
@@ -34,7 +35,8 @@ public class SpoolmanController(
     SpoolmanSocketHost sockets,
     ISpoolmanUsageRecorder usage,
     PrintLogContext context,
-    TelemetryClient telemetry) : ControllerBase
+    TelemetryClient telemetry,
+    IWorkspaceContext workspaceContext) : ControllerBase
 {
     public const string RateLimitPolicy = "spoolman";
 
@@ -353,7 +355,11 @@ public class SpoolmanController(
     private long UserId() => User.GetUserId()
         ?? throw new InvalidOperationException("The Spoolman policy guarantees an authenticated user.");
 
-    private Task<SpoolmanInventory> InventoryAsync() => inventory.GetInventoryAsync(UserId(), HttpContext.RequestAborted);
+    private async Task<SpoolmanInventory> InventoryAsync()
+    {
+        var caller = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!;
+        return await inventory.GetInventoryAsync(UserId(), caller.ActiveWorkspaceId, HttpContext.RequestAborted);
+    }
 
     /// <summary>The user's currency (Settings, Currency_Name), when they have set a three-letter code.</summary>
     private async Task<string?> CurrencyAsync()

@@ -674,6 +674,21 @@ public class UserDeletionService : IUserDeletionService
                 .Where(s => s.UserId == userId)
                 .ExecuteDeleteAsync();
 
+            // Memberships, and the personal workspace once nothing above points at it any more.
+            // These go explicitly: the keys from owned rows to Workspaces are NoAction, and the
+            // cascades from Users (membership, creator) exist only for the release before
+            // workspaces, which deletes the user row without knowing these tables. Shared workspaces
+            // the user created or sponsors arrive in Phase 1 and are handled there.
+            await _context.Memberships
+                .Where(m => m.InvitedById == userId)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(m => m.InvitedById, (long?)null));
+            await _context.Memberships
+                .Where(m => m.UserId == userId)
+                .ExecuteDeleteAsync();
+            await _context.Workspaces
+                .Where(w => w.Kind == WorkspaceKind.Personal && w.CreatedById == userId)
+                .ExecuteDeleteAsync();
+
             // Finally, delete the user
             _context.Users.Remove(user);
             await _context.SaveChangesAsync();

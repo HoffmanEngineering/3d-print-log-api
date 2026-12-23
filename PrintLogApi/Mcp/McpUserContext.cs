@@ -2,6 +2,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using PrintLogApi.Extensions;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Mcp;
 
@@ -13,6 +14,13 @@ public static class McpUserContext
 {
     public static long RequireUserId(ClaimsPrincipal user) =>
         user.GetUserId() ?? throw McpToolException.Forbidden("A mapped user is required.");
+
+    /// <summary>
+    /// The workspace caller for an MCP request. Phase 0 acts in the personal workspace; choosing
+    /// another arrives with the workspace-aware tools.
+    /// </summary>
+    public static Task<WorkspaceCaller> RequireCallerAsync(ClaimsPrincipal user, IWorkspaceCallers callers, CancellationToken ct) =>
+        callers.ForUserAsync(RequireUserId(user), activeWorkspaceId: null, ct);
 
     public static bool IsCreator(long currentUserId, long recordCreatedById) =>
         currentUserId == recordCreatedById;

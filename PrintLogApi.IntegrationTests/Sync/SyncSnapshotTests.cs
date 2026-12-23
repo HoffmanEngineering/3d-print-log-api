@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.UserApiKeys;
@@ -423,7 +424,12 @@ public class SyncSnapshotTests(SyncTestFactory factory) : IClassFixture<SyncTest
             await db.SaveChangesAsync(Ct);
             return 0;
         });
-        var guid = factory.Services.GetRequiredService<ICacheVersionService>().GetUserCacheVersion(user.Id);
+        // The snapshot's entries are keyed by the personal workspace's version and the user's.
+        var workspaceId = await WithDbAsync(db => db.Workspaces
+            .Where(w => w.Kind == WorkspaceKind.Personal && w.CreatedById == user.Id)
+            .Select(w => w.Id)
+            .SingleAsync(Ct));
+        var guid = factory.Services.GetRequiredService<ICacheVersionService>().WorkspaceAndUserVersion(workspaceId, user.Id);
         var month = SyncMonth.Containing(SyncTestFactory.Start, SyncZone.Utc);
         await factory.Services.GetRequiredService<HybridCache>().RemoveAsync(SyncSnapshotService.TotalsKey(user.Id, guid, month), Ct);
         var second = await _client.SendAsync(factory.Get(user, "/api/sync/snapshot", etag), Ct);

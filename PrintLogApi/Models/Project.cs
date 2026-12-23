@@ -24,6 +24,10 @@ public class Project : TimestampEntity
     [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public Guid Id { get; set; }
 
+    /// <summary>The workspace that owns this row. Nullable until the workspaces cleanup migration.</summary>
+    public long? WorkspaceId { get; set; }
+    public Workspace? Workspace { get; set; }
+
     [Required]
     [MaxLength(100)]
     public string Name { get; set; } = null!;
