@@ -62,6 +62,21 @@ public class HealthCheckTests : IClassFixture<CustomWebApplicationFactory>
     }
 
     /// <summary>
+    /// deploy.yml waits for the released commit to show up here, so a build that stops stamping it
+    /// has to fail in CI, not after the release is already in production.
+    /// </summary>
+    [Fact]
+    public async Task Readiness_ReportsTheCommitTheBuildCameFrom()
+    {
+        var client = _factory.CreateClient();
+
+        var body = await client.GetStringAsync("/health/ready", TestContext.Current.CancellationToken);
+
+        using var document = JsonDocument.Parse(body);
+        Assert.Matches("^[0-9a-f]{40}$", document.RootElement.GetProperty("commit").GetString());
+    }
+
+    /// <summary>
     /// Registers a readiness check that fails with an exception carrying a connection-string
     /// shaped message, so the failure path can be exercised. The real failure — SQL Server
     /// being unreachable — cannot be reproduced against in-memory SQLite, but the response

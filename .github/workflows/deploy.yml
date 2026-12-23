@@ -202,7 +202,7 @@ jobs:
       id-token: write
 
     steps:
-      # Only for .github/scripts/sql-firewall.sh.
+      # Only for .github/scripts, and for the commit that "Wait for the API to serve" expects.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -304,32 +304,15 @@ jobs:
       # cannot reach its database fails here. It answers 200 for Healthy and Degraded (push
       # unconfigured is Degraded on purpose) and 503 for Unhealthy.
       #
-      # Three consecutive passes, not one: right after the restart the front end can still route a
-      # request or two to the old process, or to a new one that is about to fail. publish-release
-      # and publish-mcp-registry both need this job, so neither announces a version that is not
-      # serving.
+      # It also has to come from this release's commit: the old process keeps answering while the
+      # new one starts, and v1.24.0's checks all passed two minutes before the new one was up.
+      # Three consecutive passes, not one, because right after the switch the front end can still
+      # route a request or two to the old process. publish-release and check-mcp-registry both
+      # need this job, so neither announces a version that is not serving.
       - name: Wait for the API to serve
         env:
           READY_URL: https://api.3dprintlog.com/health/ready
-        run: |
-          deadline=$((SECONDS + 300))
-          passes=0
-          while [ "$SECONDS" -lt "$deadline" ]; do
-            status=$(curl -sS -o ready.json -w '%{http_code}' --max-time 20 "$READY_URL") || status=000
-            if [ "$status" = "200" ]; then
-              passes=$((passes + 1))
-              echo "Pass $passes/3: HTTP 200 $(cat ready.json)"
-              if [ "$passes" -ge 3 ]; then
-                exit 0
-              fi
-            else
-              passes=0
-              echo "Not ready yet: HTTP $status"
-            fi
-            sleep 10
-          done
-          echo "::error::$READY_URL did not answer 200 three times in a row within 5 minutes of the deploy."
-          exit 1
+        run: bash .github/scripts/wait-until-serving.sh "$READY_URL" "$(git rev-parse HEAD)"
 
   # Manual runs only (workflow_dispatch): proves the production environment's Azure login and
   # firewall role before a tag depends on them, by opening a rule for this runner, checking it
