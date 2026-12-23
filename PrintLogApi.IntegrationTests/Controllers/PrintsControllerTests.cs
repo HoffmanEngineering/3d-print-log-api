@@ -276,12 +276,12 @@ public class PrintsControllerTests : IClassFixture<CustomWebApplicationFactory>
         // Arrange - find a seeded test print. The search term is load-bearing: the summary
         // endpoint returns one page of a list every other test in the suite appends to, so
         // taking the first page and filtering it in memory finds nothing once enough
-        // siblings have run.
-        var summaryRequest = new HttpRequestMessage(HttpMethod.Get, "/api/Prints/summary?searchText=Test%20Print");
+        // siblings have run. The whole title, because siblings' titles contain "Test Print" too.
+        var summaryRequest = new HttpRequestMessage(HttpMethod.Get, "/api/Prints/summary?searchText=Test%20Print%205");
         summaryRequest.Headers.Add(TestAuthHandler.TestUserIdHeader, IntegrationTestSeeder.TestUserOAuthId);
         var summaryResponse = await _httpClient.SendAsync(summaryRequest, TestContext.Current.CancellationToken);
         var summary = (await summaryResponse.Content.ReadFromJsonAsync<PagedList<PrintSummaryDTO>>(cancellationToken: TestContext.Current.CancellationToken))!;
-        var seededPrint = summary.Items.First(p => p.Title!.Contains("Test Print"));
+        var seededPrint = summary.Items.Single(p => p.Title == "Test Print 5");
 
         // Act
         var print = (await _httpClient.GetFromJsonAsync<PrintDetailDTO>($"/api/Prints/{seededPrint.Id}", cancellationToken: TestContext.Current.CancellationToken))!;
@@ -289,8 +289,7 @@ public class PrintsControllerTests : IClassFixture<CustomWebApplicationFactory>
         // Assert
         Assert.NotNull(print);
         Assert.Equal(seededPrint.Id, print.Id);
-        Assert.NotNull(print.Title);
-        Assert.Contains("Test Print", print.Title);
+        Assert.Equal("Test Print 5", print.Title);
         Assert.Equal(IntegrationTestSeeder.TestPrinterId, print.PrinterId);
         Assert.Equal(IntegrationTestSeeder.TestUserId, print.CreatedByUserId);
     }

@@ -41,6 +41,9 @@ without the token; do not suppress the rule.
 differently from v2, and that alone broke two tests that had been asserting on seeded rows a
 sibling deletes (`DeleteAllNotifications_*`) or pages past (the summary endpoints default to
 `PageSize = 10`). Both were latent; nothing about v3 made them wrong. Arrange what you assert on.
+The order comes from the build's folder path, so CI and each checkout run a different one, and the
+runner's seed does not change it. To reproduce a CI-only failure, copy the test `bin` folder to CI's
+path (`/home/runner/work/3d-print-log-api/3d-print-log-api/…`) and run the class there.
 
 **The shared in-memory connection takes one user at a time.** EF registers its SQL functions on
 the connection for every new `DbContext`, and SQLite refuses with error 5 ("database is locked",
