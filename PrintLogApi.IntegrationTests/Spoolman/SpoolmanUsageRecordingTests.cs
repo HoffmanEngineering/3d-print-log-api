@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using PrintLogApi.Controllers;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.DTOs.Moonraker;
@@ -463,7 +464,7 @@ public class SpoolmanUsageRecordingTests(CustomWebApplicationFactory factory) : 
             InitialNominalWeightMg = 1_000_000,
             MaterialDensityGramPerCubicCm = 1.24,
             IsActive = true,
-        }, user.Id);
+        }, TestCallers.For(scope.ServiceProvider, user.Id));
     }
 
     private async Task<long> AddPrintAsync(User user, long printer, string externalSource, PrintStatus status = PrintStatus.Printing)

@@ -3,12 +3,18 @@ using PrintLogApi.Mcp;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.SortEnums;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
 public interface IFilamentService
 {
-    Task<Filament> AddFilament(AddFilamentDto filament, long userId);
+    /// <summary>
+    /// Adds a spool to the caller's active workspace, numbered from that workspace's counter.
+    /// Throws <see cref="Exceptions.ForbiddenException"/> when the caller's role there cannot
+    /// create spools.
+    /// </summary>
+    Task<Filament> AddFilament(AddFilamentDto filament, WorkspaceCaller caller);
 
     /// <summary>
     /// Signs the default-image thumbnail URL on a materialized page of summaries.
@@ -30,11 +36,11 @@ public interface IFilamentService
     Task<FilamentImageDto> HydrateImageDtoAsync(FilamentImage image, CancellationToken ct = default);
 
     /// <summary>
-    /// Read-only, creator-only, paginated filament inventory for the MCP server. Reuses the
+    /// Read-only, paginated filament inventory of the caller's active workspace for the MCP server. Reuses the
     /// existing remaining-weight expression; results are grams and ordered by display name.
     /// </summary>
     Task<McpPage<MaterialInventoryItem>> GetMaterialInventoryForMcp(
-        long userId, int page, int pageSize, string? material, string? color,
+        WorkspaceCaller caller, int page, int pageSize, string? material, string? color,
         bool includeInactive, CancellationToken ct);
 
     /// <summary>
@@ -44,20 +50,20 @@ public interface IFilamentService
     /// boolean and so could report a print as printable when it was not.
     /// </summary>
     Task<FindMaterialResult> FindMaterialForMcp(
-        long userId, string? material, string? color, double? requiredGrams, CancellationToken ct);
+        WorkspaceCaller caller, string? material, string? color, double? requiredGrams, CancellationToken ct);
 
     /// <summary>
     /// Remaining weight (grams) for one of the caller's materials, using the same remaining
     /// expression as <see cref="GetMaterialInventoryForMcp"/>. Returns null when the material has no
-    /// nominal weight (not tracked, #230) or does not belong to <paramref name="userId"/>.
+    /// nominal weight (not tracked, #230) or is in none of the caller's workspaces.
     /// </summary>
-    Task<double?> GetRemainingGramsForMcp(long userId, Guid materialId, CancellationToken ct);
+    Task<double?> GetRemainingGramsForMcp(WorkspaceCaller caller, Guid materialId, CancellationToken ct);
 
     /// <summary>
-    /// Full detail for ONE of the caller's own materials, via the combined ownership predicate.
-    /// Foreign or missing ids surface NotFound identically, so this is never an existence oracle.
+    /// Full detail for ONE material in any of the caller's workspaces. Foreign or missing ids
+    /// surface NotFound identically, so this is never an existence oracle.
     /// </summary>
-    Task<MaterialDetail> GetOwnMaterialDetailForMcp(long userId, Guid materialId, CancellationToken ct);
+    Task<MaterialDetail> GetOwnMaterialDetailForMcp(WorkspaceCaller caller, Guid materialId, CancellationToken ct);
 
     /// <summary>
     /// Creates a material for the MCP write surface. The category must exist (no silent fallback
@@ -70,7 +76,7 @@ public interface IFilamentService
     /// </para>
     /// </summary>
     Task<CreateMaterialResult> CreateMaterialForMcp(
-        long userId, MaterialAttributesInput input, string? idempotencyKey, CancellationToken ct);
+        WorkspaceCaller caller, MaterialAttributesInput input, string? idempotencyKey, CancellationToken ct);
 
     /// <summary>
     /// Edits one of the caller's own materials through a dedicated ownership-scoped path.
@@ -83,7 +89,7 @@ public interface IFilamentService
     /// </para>
     /// </summary>
     Task<MaterialDetail> UpdateOwnMaterialForMcp(
-        long userId, Guid materialId, MaterialAttributesInput input, ISet<string> clear, CancellationToken ct);
+        WorkspaceCaller caller, Guid materialId, MaterialAttributesInput input, ISet<string> clear, CancellationToken ct);
 
     /// <summary>
     /// Applies a signed adjustment to a material's remaining amount, expressed in the caller's
@@ -92,43 +98,52 @@ public interface IFilamentService
     /// capacity. Before/after remaining are returned in grams (the canonical inventory unit).
     /// </summary>
     Task<MaterialWriteResult> AdjustMaterialRemainingForMcp(
-        long userId, Guid materialId, McpMeasurementSource source, double delta, string? notes,
+        WorkspaceCaller caller, Guid materialId, McpMeasurementSource source, double delta, string? notes,
         CancellationToken ct);
 
     /// <summary>
     /// Activates or retires one of the caller's materials. Foreign/missing materials surface
     /// NotFound. Invalidates the user cache.
     /// </summary>
-    Task<MaterialInventoryItem> SetMaterialActiveForMcp(long userId, Guid materialId, bool isActive, CancellationToken ct);
-    Task<bool> CanUserAccessFilament(long userId, Guid filamentId);
-    Task<bool> CanUserAccessAllFilaments(long userId, IEnumerable<Guid> filamentIds);
+    Task<MaterialInventoryItem> SetMaterialActiveForMcp(WorkspaceCaller caller, Guid materialId, bool isActive, CancellationToken ct);
+
+    /// <summary>
+    /// Whether the caller may link this spool to a print or a printer in
+    /// <paramref name="workspaceId"/> (the printer's workspace): the spool must be in that
+    /// workspace and the caller's role there must allow <see cref="WorkspaceAction.UseSpool"/>.
+    /// </summary>
+    Task<bool> CanUseFilament(WorkspaceCaller caller, long? workspaceId, Guid filamentId);
+
+    /// <summary><see cref="CanUseFilament"/> for every id; true for none.</summary>
+    Task<bool> CanUseAllFilaments(WorkspaceCaller caller, long? workspaceId, IReadOnlyCollection<Guid> filamentIds);
     Task DeleteFilament(Guid filamentId);
     bool FilamentExists(Guid id);
-    Task<string[]> GetFilamentBrands(long userId);
+    Task<string[]> GetFilamentBrands(long workspaceId);
     Task<Filament?> GetFilamentById(Guid id);
     /// <summary>
     /// The user's filament carrying this tag UID, in any case and with any separators (#147), or
     /// null when none does. Throws <see cref="Exceptions.BadRequestException"/> when the UID is
-    /// not hex bytes. Another user's tag is never returned.
+    /// not hex bytes. Another user's tag is never returned. Tags stay per creator in Phase 0, so
+    /// the spool can be in any workspace: the caller checks it is one the user may read.
     /// </summary>
     Task<Filament?> GetFilamentByTag(long userId, string uid);
 
     /// <summary>
-    /// The user's spool with this <see cref="Filament.SpoolNumber"/> (#174), or null when they
-    /// have none. Numbers any of the user's unnumbered spools first.
+    /// The workspace's spool with this <see cref="Filament.SpoolNumber"/> (#174), or null when it
+    /// has none. Numbers any of the workspace's unnumbered spools first.
     /// </summary>
-    Task<Filament?> GetFilamentBySpoolNumber(long userId, int spoolNumber, CancellationToken ct = default);
+    Task<Filament?> GetFilamentBySpoolNumber(long workspaceId, int spoolNumber, CancellationToken ct = default);
 
     /// <summary>
-    /// Gives a number to each of the user's spools that has none, oldest first. Only a spool the
-    /// previous app version created while the #174 migration ran can be unnumbered, so this
-    /// normally finds nothing, but the query scans the user's filaments (no index serves
+    /// Gives a number to each of the workspace's spools that has none, oldest first. Only a spool
+    /// the previous app version created while the #174 migration ran can be unnumbered, so this
+    /// normally finds nothing, but the query scans the workspace's filaments (no index serves
     /// <c>SpoolNumber IS NULL</c>). Call it before resolving or listing by number, off any hot
     /// path: the Spoolman inventory runs it on a cache miss only (#195).
     /// </summary>
-    Task NumberUnnumberedSpoolsAsync(long userId, CancellationToken ct = default);
-    Task<string[]> GetFilamentPurchaseLocations(long userId);
-    Task<string[]> GetFilamentStorageLocations(long userId);
-    Task<PagedList<FilamentSummaryDto>> GetFilamentSummaryForUser(long userId, SortDirection sortDirection, FilamentSummarySortColumn sortColumn, int pageNumber, int pageSize, string? searchText, string? filterByMaterialCategoryNickname, string? filterByStorageLocation, bool? includeInactive, bool? showFavoritesOnly, bool? showLoadedFilamentOnly, List<ColorPatternType>? colorPatterns = null, List<FilamentFinishType>? finishTypes = null, List<FilamentEffect>? effects = null);
+    Task NumberUnnumberedSpoolsAsync(long workspaceId, CancellationToken ct = default);
+    Task<string[]> GetFilamentPurchaseLocations(long workspaceId);
+    Task<string[]> GetFilamentStorageLocations(long workspaceId);
+    Task<PagedList<FilamentSummaryDto>> GetFilamentSummaryInWorkspace(long workspaceId, SortDirection sortDirection, FilamentSummarySortColumn sortColumn, int pageNumber, int pageSize, string? searchText, string? filterByMaterialCategoryNickname, string? filterByStorageLocation, bool? includeInactive, bool? showFavoritesOnly, bool? showLoadedFilamentOnly, List<ColorPatternType>? colorPatterns = null, List<FilamentFinishType>? finishTypes = null, List<FilamentEffect>? effects = null);
     Task<Filament> UpdateFilament(Guid id, FilamentDetailDto dto, long userId);
 }

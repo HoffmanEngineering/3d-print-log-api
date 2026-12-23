@@ -29,18 +29,16 @@ public class GetPrintToolTests : IClassFixture<McpDataWebApplicationFactory>
     }
 
     [Fact]
-    public async Task ForeignProjectAndPrinter_AreNotLeaked_OnTheCallersOwnPrint()
+    public async Task PrintTheCallerMadeOnAnotherUsersPrinter_IsNotFound_AndLeaksNothing()
     {
-        // Same rule the filament rows already follow: gate related data on OWNERSHIP, not merely
-        // on the navigation being non-null, or a corrupt cross-owner row leaks another user's
-        // project and printer names.
+        // A print belongs to its printer's workspace, so a corrupt cross-owner row (the caller's
+        // print on another user's printer, in their project) is that user's print now: the
+        // caller gets not found, and neither the project's nor the printer's name goes out.
         await using var client = await _factory.ConnectAsync();
-        var (detail, rawJson) = Parse(await client.CallToolAsync(ToolName, new Dictionary<string, object?> { ["id"] = McpTestData.CrossOwnerRefPrintId }, cancellationToken: TestContext.Current.CancellationToken));
+        var result = await client.CallToolAsync(ToolName, new Dictionary<string, object?> { ["id"] = McpTestData.CrossOwnerRefPrintId }, cancellationToken: TestContext.Current.CancellationToken);
+        var rawJson = string.Concat(result.Content.OfType<TextContentBlock>().Select(t => t.Text));
 
-        Assert.Null(detail.ProjectName);
-        Assert.Null(detail.ProjectId);
-        Assert.Null(detail.PrinterName);
-        Assert.Null(detail.PrinterId);
+        Assert.True(result.IsError);
         Assert.DoesNotContain("SECRET FOREIGN PROJECT", rawJson);
         Assert.DoesNotContain("Other User Printer", rawJson);
     }

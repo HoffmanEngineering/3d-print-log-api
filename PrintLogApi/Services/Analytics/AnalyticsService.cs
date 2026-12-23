@@ -31,7 +31,7 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
     /// </summary>
     public const int MaxSeriesRows = 20000;
 
-    public async Task<OverviewResponse> GetOverview(long userId, AnalyticsFilter filter, CancellationToken ct)
+    public async Task<OverviewResponse> GetOverview(long userId, long workspaceId, AnalyticsFilter filter, CancellationToken ct)
     {
         // ONE clock read per request, taken here at the entry point and threaded down. A
         // request can compute two windows (current and previous), and each of those closes an
@@ -44,7 +44,7 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
         var granularity = filter.ResolveGranularity();
 
         var current = await Aggregate(
-            userId, filter, filter.FromDate, filter.ToDate, zone, granularity, now, ct);
+            userId, workspaceId, filter, filter.FromDate, filter.ToDate, zone, granularity, now, ct);
 
         // PreviousWindow, not TimeBucketer.PreviousWindow: the latter subtracts a UTC span,
         // which lands an hour off local midnight whenever the range crosses a DST boundary.
@@ -55,7 +55,7 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
         if (previousFilter is not null)
         {
             previous = await Aggregate(
-                userId, previousFilter, previousFilter.FromDate, previousFilter.ToDate,
+                userId, workspaceId, previousFilter, previousFilter.FromDate, previousFilter.ToDate,
                 zone, granularity, now, ct);
         }
 
@@ -87,13 +87,13 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
         double MaterialMl);
 
     private async Task<AggregateResult> Aggregate(
-        long userId, AnalyticsFilter filter,
+        long userId, long workspaceId, AnalyticsFilter filter,
         DateTimeOffset? from, DateTimeOffset? to,
         TimeZoneInfo zone, AnalyticsGranularity granularity, DateTimeOffset now, CancellationToken ct)
     {
         var hasRange = from.HasValue && to.HasValue;
-        var scoped = AnalyticsQueryScope.Scope(
-            context.Prints.AsNoTracking(), userId, filter, from, to);
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            context.Prints.AsNoTracking(), workspaceId, filter, from, to);
 
         // One aggregate for the plain counts. The four metric sums below stay as separate
         // top-level calls on purpose: g.Sum takes a Func rather than an Expression, so
@@ -120,8 +120,8 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
 
         var (series, seriesTruncated) = await BuildSeries(
             scoped, counts, from, to, zone, granularity, now, ct);
-        var (cost, costExclusions, currency, priciest) = await ComputeCost(userId, scoped, ct);
-        var highlights = await BuildHighlights(scoped, userId, priciest, ct);
+        var (cost, costExclusions, currency, priciest) = await ComputeCost(userId, workspaceId, scoped, ct);
+        var highlights = await BuildHighlights(scoped, workspaceId, priciest, ct);
 
         return new AggregateResult(printCount, undatedCount, durationSeconds, durationEstimated,
             materialMg, materialEstimated, cost, costExclusions, currency, statusCounts,
@@ -196,9 +196,9 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
     }
 
     private async Task<(decimal? Cost, IReadOnlyDictionary<string, int> Exclusions, string Currency, HighlightRef? Priciest)> ComputeCost(
-        long userId, IQueryable<Print> scoped, CancellationToken ct)
+        long userId, long workspaceId, IQueryable<Print> scoped, CancellationToken ct)
     {
-        var projection = await AnalyticsCostProjection.Project(context, userId, scoped, ct);
+        var projection = await AnalyticsCostProjection.Project(context, userId, workspaceId, scoped, ct);
 
         if (projection.RowCapExceeded)
             return (
@@ -226,7 +226,7 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
     }
 
     private static async Task<OverviewHighlights> BuildHighlights(
-        IQueryable<Print> scoped, long userId, HighlightRef? priciest, CancellationToken ct)
+        IQueryable<Print> scoped, long workspaceId, HighlightRef? priciest, CancellationToken ct)
     {
         // Spec §5: ranked by print count, tie-broken by DURATION then MATERIAL MASS, then id
         // as a final deterministic backstop. Both tie-breakers must be projected, or the
@@ -236,7 +236,7 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
         // Owner-scoped before the group: this projection reads printer NAME, make and model,
         // so an unowned reference here would surface another user's machine on the tile.
         var topPrinter = await scoped
-            .Where(p => p.Printer.UserId == userId)
+            .Where(p => p.Printer.WorkspaceId == workspaceId)
             .GroupBy(p => new { p.PrinterId, p.Printer.Name, p.Printer.Make, p.Printer.Model })
             .SelectWith((g, material) => new
             {
@@ -265,7 +265,7 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
             // Reads DisplayName and MaterialType, so ownership is required, not just
             // existence. Unlike the mass sums, a null Filament genuinely has nothing to
             // rank here, so `linked AND owned` is the right predicate in this one place.
-            .Where(pf => pf.Filament != null && pf.Filament.CreatedById == userId)
+            .Where(pf => pf.Filament != null && pf.Filament.WorkspaceId == workspaceId)
             .GroupBy(pf => new { pf.FilamentId, pf.Filament!.DisplayName, pf.Filament.MaterialType })
             .SelectWith((g, row) => new
             {

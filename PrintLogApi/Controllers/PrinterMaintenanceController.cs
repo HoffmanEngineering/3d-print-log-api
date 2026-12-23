@@ -8,6 +8,7 @@ using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.DTOs.PrinterMaintenance;
 using PrintLogApi.Models.SortEnums;
 using PrintLogApi.Services;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Controllers;
 
@@ -20,8 +21,13 @@ namespace PrintLogApi.Controllers;
 public class PrinterMaintenanceController(
     IPrinterMaintenanceService printerMaintenanceService,
     IMapper mapper,
-    IPrinterService printerService) : ControllerBase
+    IPrinterService printerService,
+    IWorkspaceContext workspaceContext,
+    IWorkspaceAccess workspaceAccess) : ControllerBase
 {
+    /// <summary>The caller in the request's workspace; null without a signed-in user.</summary>
+    private Task<WorkspaceCaller?> CallerAsync() => workspaceContext.GetCallerAsync(HttpContext.RequestAborted);
+
     /// <summary>
     /// Gets a Paged Result of printer maintenance entries
     /// </summary>
@@ -54,7 +60,8 @@ public class PrinterMaintenanceController(
             return Unauthorized("Please login before requesting filaments.");
         }
 
-        return await printerMaintenanceService.GetPrinterMaintenanceByUser(currentUserId.Value,
+        var caller = (await CallerAsync())!;
+        return await printerMaintenanceService.GetPrinterMaintenanceInWorkspace(caller.ActiveWorkspaceId,
             sortRequest.SortDirection,
             sortRequest.SortColumn,
             pagingRequest.PageNumber,
@@ -87,9 +94,8 @@ public class PrinterMaintenanceController(
             return NotFound();
         }
 
-        var currentUserId = User.GetUserId();
-
-        if (currentUserId != entry.CreatedById)
+        if (await CallerAsync() is not { } caller
+            || !workspaceAccess.Can(caller, entry.Printer.WorkspaceId, WorkspaceAction.Read))
         {
             return Forbid();
         }
@@ -132,24 +138,25 @@ public class PrinterMaintenanceController(
             return NotFound();
         }
 
-        if (existingEntry.CreatedById != userId)
+        var caller = (await CallerAsync())!;
+        if (!workspaceAccess.Can(caller, existingEntry.Printer.WorkspaceId, WorkspaceAction.ManagePrinters))
         {
             return Forbid();
         }
 
         var printer = await printerService.getPrinterById(maintenanceDto.PrinterId);
 
-        // Return if the printer does not belong to the user making the request.
+        // Return if the caller cannot manage the printer the entry moves to.
         // Null-forgiven: an unknown PrinterId already threw here before nullable analysis
         // was enabled, and it fails closed either way. Tracked in #57.
-        if (printer!.UserId != userId)
+        if (!workspaceAccess.Can(caller, printer!.WorkspaceId, WorkspaceAction.ManagePrinters))
         {
             return Forbid();
         }
 
         try
         {
-            var updatedEntry = await printerMaintenanceService.UpdateEntry(id, maintenanceDto, userId.Value);
+            var updatedEntry = await printerMaintenanceService.UpdateEntry(id, maintenanceDto, caller);
 
             return CreatedAtAction("GetMaintenanceEntry", new { id = existingEntry.Id }, mapper.Map<PrinterMaintenanceDto>(updatedEntry));
         }
@@ -186,14 +193,18 @@ public class PrinterMaintenanceController(
 
         try
         {
-            var newEntry = await printerMaintenanceService.AddEntry(dto, userId.Value);
+            var newEntry = await printerMaintenanceService.AddEntry(dto, (await CallerAsync())!);
 
             return CreatedAtAction("GetMaintenanceEntry", new { id = newEntry.Id }, mapper.Map<PrinterMaintenance, PrinterMaintenanceDto>(newEntry));
         }
         catch (UserCannotAccessPrinterException)
         {
-            // A deleted printer and another user's look the same.
+            // A deleted printer and one outside the caller's workspaces look the same.
             return NotFound();
+        }
+        catch (ForbiddenException)
+        {
+            return Forbid();
         }
     }
 
@@ -220,7 +231,7 @@ public class PrinterMaintenanceController(
         // Null-forgiven: a missing id already threw here before nullable analysis was
         // enabled, and it fails closed either way. Turning it into a clean 404, as the
         // sibling action does, is a behaviour change - tracked in #57.
-        if (existingEntry!.CreatedById != userId)
+        if (!workspaceAccess.Can((await CallerAsync())!, existingEntry!.Printer.WorkspaceId, WorkspaceAction.ManagePrinters))
         {
             return Forbid();
         }
@@ -254,7 +265,8 @@ public class PrinterMaintenanceController(
             return Forbid();
         }
 
-        var categories = await printerMaintenanceService.GetMaintenanceCategories(currentUserId.Value);
+        var caller = (await CallerAsync())!;
+        var categories = await printerMaintenanceService.GetMaintenanceCategories(caller.ActiveWorkspaceId);
 
         return new PrinterMaintenanceCategoriesDto { Categories = categories };
     }

@@ -35,4 +35,17 @@ public interface ICacheVersionService
     /// </summary>
     string WorkspaceAndUserVersion(long workspaceId, long userId) =>
         $"w{GetWorkspaceCacheVersion(workspaceId)}_u{GetUserCacheVersion(userId)}";
+
+    /// <summary>
+    /// After a write: bumps the acting user's version (as every write did before workspaces) and,
+    /// when the resource is in one, its workspace's, so every member's cached reads go stale.
+    /// </summary>
+    void InvalidateResourceCaches(long userId, long? workspaceId)
+    {
+        InvalidateUserCache(userId);
+        if (workspaceId is { } id)
+        {
+            InvalidateWorkspaceCache(id);
+        }
+    }
 }

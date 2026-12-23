@@ -1,6 +1,7 @@
 ﻿using PrintLogApi.Mcp;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Printer;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
@@ -44,17 +45,17 @@ public interface IPrinterService
     Task UnloadSlot(Printer printer, int slot);
 
     /// <summary>
-    /// The caller's printers, paginated. Lets an agent resolve a printer by name to an id;
+    /// The printers in the caller's active workspace, paginated. Lets an agent resolve a printer by name to an id;
     /// previously printer names only ever leaked out embedded in print results.
     /// </summary>
     Task<McpPage<PrinterListItem>> ListPrintersForMcp(
-        long userId, int page, int pageSize, CancellationToken ct);
+        WorkspaceCaller caller, int page, int pageSize, CancellationToken ct);
 
     /// <summary>
-    /// Full detail for one of the caller's printers, including the spools currently loaded on
-    /// it. Creator-only: a foreign id is not-found, with no existence oracle.
+    /// Full detail for a printer in one of the caller's workspaces, including the spools currently
+    /// loaded on it. A printer outside them is not-found, with no existence oracle.
     /// </summary>
-    Task<PrinterDetailResult> GetPrinterForMcp(long userId, long printerId, CancellationToken ct);
+    Task<PrinterDetailResult> GetPrinterForMcp(WorkspaceCaller caller, long printerId, CancellationToken ct);
 
     /// <summary>
     /// Creates a printer for the MCP write surface. Ownership is token-derived (never an
@@ -73,7 +74,7 @@ public interface IPrinterService
     /// </para>
     /// </summary>
     Task<CreatePrinterResult> CreatePrinterForMcp(
-        long userId, PrinterAttributesInput input, string? idempotencyKey, CancellationToken ct);
+        WorkspaceCaller caller, PrinterAttributesInput input, string? idempotencyKey, CancellationToken ct);
 
     /// <summary>
     /// Edits one of the caller's own printers through a dedicated ownership-scoped path.
@@ -89,5 +90,5 @@ public interface IPrinterService
     /// </para>
     /// </summary>
     Task<PrinterDetailResult> UpdatePrinterForMcp(
-        long userId, long printerId, PrinterAttributesInput input, ISet<string>? clear, CancellationToken ct);
+        WorkspaceCaller caller, long printerId, PrinterAttributesInput input, ISet<string>? clear, CancellationToken ct);
 }

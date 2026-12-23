@@ -18,6 +18,16 @@ public static class WorkspaceClaimTypes
     /// the header, and a header naming a different workspace is refused.
     /// </summary>
     public const string WorkspaceId = "printlog:workspace_id";
+
+    /// <summary>
+    /// The workspace a credential is bound to (a device token, a Spoolman connection), or null for
+    /// a sign-in or a user API key, which reach every workspace their user belongs to.
+    /// </summary>
+    public static long? BoundWorkspaceId(System.Security.Claims.ClaimsPrincipal user) =>
+        user.FindFirst(WorkspaceId)?.Value is { } value
+        && long.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id)
+            ? id
+            : null;
 }
 
 /// <summary>The request header the web app uses to pick the active workspace.</summary>

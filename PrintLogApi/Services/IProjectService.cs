@@ -1,17 +1,19 @@
 ﻿using PrintLogApi.Mcp;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Project;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
 public interface IProjectService
 {
-    /// <summary>Paginated list of the caller's projects for the MCP read surface (name/reference search).</summary>
+    /// <summary>Paginated list of the active workspace's projects for the MCP read surface (name/reference search).</summary>
     Task<McpPage<ProjectListItem>> ListProjectsForMcp(
-        long userId, int page, int pageSize, string? search, Project.ProjectStatus? status, CancellationToken ct);
+        WorkspaceCaller caller, int page, int pageSize, string? search, Project.ProjectStatus? status, CancellationToken ct);
 
     /// <summary>
-    /// Creates a project for the MCP write surface. Invalidates the user cache.
+    /// Creates a project in the caller's active workspace for the MCP write surface (forbidden
+    /// without <see cref="WorkspaceAction.CreateProject"/> there). Invalidates the user cache.
     /// <para>
     /// <paramref name="idempotencyKey"/> is OPTIONAL, matching create_material/create_printer:
     /// with a key, a retry carrying the same arguments replays the original project and a key
@@ -20,22 +22,24 @@ public interface IProjectService
     /// </para>
     /// </summary>
     Task<CreateProjectResult> CreateProjectForMcp(
-        long userId, string name, string? reference, string? description, string? url,
+        WorkspaceCaller caller, string name, string? reference, string? description, string? url,
         Project.ProjectStatus status, Project.ProjectViewStatus viewStatus,
         DateOnly? startDate, DateOnly? finishDate, string? idempotencyKey,
         CancellationToken ct);
 
     /// <summary>
-    /// Creator-only edit of a project for the MCP write surface. Only supplied fields change;
-    /// a missing/foreign project surfaces NotFound. Invalidates the user cache.
+    /// Edit of a project for the MCP write surface: its creator with EditOwnProject, anyone with
+    /// EditAnyProject in its workspace. Only supplied fields change; a project outside the
+    /// caller's workspaces surfaces NotFound, one they may not edit Forbidden. Invalidates the
+    /// user cache.
     /// </summary>
     Task<ProjectWriteResult> UpdateProjectForMcp(
-        long userId, Guid id, string? name, string? reference, string? description, string? url,
+        WorkspaceCaller caller, Guid id, string? name, string? reference, string? description, string? url,
         Project.ProjectStatus? status, Project.ProjectViewStatus? viewStatus,
         DateOnly? startDate, DateOnly? finishDate, bool clearStartDate, bool clearFinishDate,
         CancellationToken ct);
 
-    Task<PagedList<ProjectSummaryDto>> GetProjectSummariesAsync(int pageNumber, int pageSize, long userId, string? search = null, Project.ProjectStatus? status = null, string sortBy = "updatedDate");
+    Task<PagedList<ProjectSummaryDto>> GetProjectSummariesAsync(int pageNumber, int pageSize, long workspaceId, string? search = null, Project.ProjectStatus? status = null, string sortBy = "updatedDate");
     Task<Project?> GetProjectByIdAsync(Guid id);
 
     /// <summary>
@@ -43,7 +47,8 @@ public interface IProjectService
     /// ordered by id. Unpaginated: it feeds the sitemap.
     /// </summary>
     Task<List<Guid>> GetPublicProjectIdsAsync(CancellationToken cancellationToken = default);
-    Task<Project> CreateProjectAsync(AddProjectDto dto, long userId);
+    /// <exception cref="Exceptions.ForbiddenException">The caller's role in the active workspace cannot create projects.</exception>
+    Task<Project> CreateProjectAsync(AddProjectDto dto, WorkspaceCaller caller);
     Task<Project> UpdateProjectAsync(Guid id, PutProjectDto dto, long userId);
     Task DeleteProjectAsync(Guid id, bool deletePrints, long userId);
     /// <exception cref="Exceptions.InvalidImageException">The file is not a supported image.</exception>
@@ -58,7 +63,8 @@ public interface IProjectService
     /// <summary>
     /// The blob to serve for a project image (its thumbnail when <paramref name="thumbnail"/> and
     /// it has one), or null when the image does not exist or the caller may not see it: a private
-    /// project's images are its owner's only, and look missing to everyone else.
+    /// project's images are its creator's and its workspace members' only, and look missing to
+    /// everyone else.
     /// </summary>
     Task<StoredImageRef?> GetImageRefAsync(
         Guid projectId, int imageId, long? userId, bool thumbnail, CancellationToken ct = default);
