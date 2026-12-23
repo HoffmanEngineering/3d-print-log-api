@@ -1,4 +1,5 @@
 ﻿using System.IO.Compression;
+using System.Reflection;
 using System.Security.Claims;
 using System.Security.Principal;
 using System.Text.Json;
@@ -686,7 +687,9 @@ public class Startup
     }
 
     /// <summary>
-    /// Writes the readiness report as JSON: overall status plus one entry per check.
+    /// Writes the readiness report as JSON: overall status, the commit this build came from and
+    /// one entry per check. The deploy workflow waits for its own commit here, because the old
+    /// process keeps answering while the new one starts.
     ///
     /// Only the check name, status, and duration are emitted. A failing check's Exception and
     /// Description are deliberately left out — this endpoint is anonymous, and a SQL connection
@@ -699,6 +702,7 @@ public class Startup
         var payload = new
         {
             status = report.Status.ToString(),
+            commit = BuildCommit,
             totalDurationMs = report.TotalDuration.TotalMilliseconds,
             checks = report.Entries.Select(entry => new
             {
@@ -710,6 +714,14 @@ public class Startup
 
         return context.Response.WriteAsync(JsonSerializer.Serialize(payload));
     }
+
+    /// <summary>
+    /// The git commit the SDK stamps into the informational version ("1.0.0+{commit}"), or null
+    /// for a build made outside a git checkout, such as the Docker image's.
+    /// </summary>
+    private static readonly string? BuildCommit = typeof(Startup).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        .Split('+', 2).ElementAtOrDefault(1);
 
     private const string LiveTag = "live";
     private const string ReadyTag = "ready";
