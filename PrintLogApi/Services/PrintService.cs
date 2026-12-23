@@ -600,7 +600,11 @@ public sealed class PrintService(
                 }
             }
         }
-        else
+
+        // Newest first when no sort was asked for. Model binding never passes a null sortRequest:
+        // a request without sortColumn arrives with one that names no column. Without an order the
+        // database returns whatever its query plan reads first, and pages can repeat or skip prints.
+        if (sortRequest is null || !Enum.IsDefined(sortRequest.SortColumn))
         {
             printQuery = printQuery.OrderByDescending(p => p.StartDate).ThenByDescending(p => p.CreatedDate);
         }

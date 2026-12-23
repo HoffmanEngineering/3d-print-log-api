@@ -244,18 +244,30 @@ public class PrintsControllerTests : IClassFixture<CustomWebApplicationFactory>
     [Fact]
     public async Task GetPrintById_PublicPrint_ReturnsSuccess()
     {
-        // Arrange - first get a print ID from the summary
-        var summaryRequest = new HttpRequestMessage(HttpMethod.Get, "/api/Prints/summary");
-        summaryRequest.Headers.Add(TestAuthHandler.TestUserIdHeader, IntegrationTestSeeder.TestUserOAuthId);
-        var summaryResponse = await _httpClient.SendAsync(summaryRequest, TestContext.Current.CancellationToken);
-        var summary = (await summaryResponse.Content.ReadFromJsonAsync<PagedList<PrintSummaryDTO>>(cancellationToken: TestContext.Current.CancellationToken))!;
-        var printId = summary.Items.First().Id;
+        // Arrange - its own public print: the user's list also holds siblings' private ones.
+        var printId = (await CreatePrintAsync("Public Print By Id")).Id;
 
         // Act - get the print by ID (anonymous request should work for public prints)
         var response = await _httpClient.GetAsync($"/api/Prints/{printId}", TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetPrintSummary_WithoutASort_ReturnsTheNewestFirst()
+    {
+        var token = Guid.NewGuid().ToString("N");
+        var undated = await CreatePrintAsync($"Undated {token}");
+        var older = await CreatePrintWithStartDateAsync($"Older {token}", new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var newer = await CreatePrintWithStartDateAsync($"Newer {token}", new DateTimeOffset(2024, 6, 1, 0, 0, 0, TimeSpan.Zero));
+
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/api/Prints/summary?searchText={token}");
+        request.Headers.Add(TestAuthHandler.TestUserIdHeader, IntegrationTestSeeder.TestUserOAuthId);
+        var response = await _httpClient.SendAsync(request, TestContext.Current.CancellationToken);
+        var summary = (await response.Content.ReadFromJsonAsync<PagedList<PrintSummaryDTO>>(cancellationToken: TestContext.Current.CancellationToken))!;
+
+        Assert.Equal([newer.Id, older.Id, undated.Id], summary.Items.Select(p => p.Id));
     }
 
     [Fact]
