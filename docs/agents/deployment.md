@@ -2,9 +2,12 @@
 
 GitHub Actions, and the triggers differ in a way that matters:
 
-- `ci.yml` — every push to `main` and every PR targeting `main`. Build and test only.
-- `deploy.yml` — **only on pushing a `v*` tag**. Merging to `main` does not release; tag a commit
-  to deploy it.
+- `ci.yml` — every push to `main` and every PR targeting `main`. Checks only, no deploy: formatting
+  (`dotnet format --verify-no-changes`), build, EF model against migrations, tests, OpenAPI lint
+  and vulnerable packages.
+- `deploy.yml` — releases **only on pushing a `v*` tag**. Merging to `main` does not release; tag a
+  commit to deploy it. A manual run (`workflow_dispatch`) builds and deploys nothing; it only tests
+  the production SQL firewall path.
 
 `deploy.yml` builds, tests, publishes, and produces two artifacts — a `migration-script` for review
 and an `efbundle` to apply. The deploy job is gated on the `production` GitHub Environment, so it

@@ -70,9 +70,12 @@ Operator runbooks and contracts stay in `docs/` itself (`email-runbook.md`, `mcp
 ## Caching
 
 Version-based invalidation through `ICacheVersionService` (singleton). Cache keys combine user ID +
-version GUID + query parameters, so bumping a user's version invalidates every entry for that user
-at once. Applied to `GetPrintSummary()`, `GetPrinterSummary()` and the grouped feed's order; every
-create/update/delete must invalidate, or callers keep reading stale summaries.
+version + query parameters, where the version is `WorkspaceAndUserVersion` (the active workspace's
+GUID and the user's; a visitor's view of someone's public prints uses that user's alone). Bumping a
+user's version therefore invalidates every entry for that user at once. Applied to
+`GetPrintSummary()`, `GetPrinterSummary()`, the grouped feed's order, the analytics tabs, the sync
+snapshot and the Spoolman inventory; every create/update/delete must invalidate, or callers keep
+reading stale summaries.
 
 The grouped feed's cached order, HybridCache versus `IMemoryCache`, the byte-denominated budget,
 the public print index, output caching (declined) and response compression: `docs/agents/caching.md`.
@@ -98,15 +101,19 @@ fails if that reverts to the parameterless overload — it was checked by revert
 `PreviousWindow.For` takes a `now` it barely uses; the comment there explains why it is threaded
 anyway. Do not "simplify" it back to a parameterless `Normalize()`.
 
-**`Now` and `UtcNow` are not interchangeable, and #71 deliberately did not normalise them.** Six
-sites outside analytics use `DateTimeOffset.Now` (server local time), and
-`PrinterService.setLoadedFilament` **persists** those values as `LoadedDateTime`/`UnloadedDateTime`.
-Converting one of those to `GetUtcNow()` is a data change, not a refactor — rows either side of the
-deploy would mean different things. When those sites are converted, `.Now` becomes `GetLocalNow()`;
-anything else needs its own issue, test and migration reasoning.
+**`Now` and `UtcNow` are not interchangeable, and #71 deliberately did not normalise them.** Several
+sites outside analytics use `DateTimeOffset.Now` (server local time), and most **persist** it: every
+write of `PrinterFilament`'s `LoadedDateTime`/`UnloadedDateTime` (`PrinterService.setLoadedFilament`,
+`LoadSlot` and `UnloadSlot`, `PrintersController.PostPrinter`, `SpoolmanUsageRecorder`), plus
+`User.DeactivationDateTime` and `CuraSetting.CreatedDate`. Converting one of those to `GetUtcNow()`
+is a data change, not a refactor — rows either side of the deploy would mean different things. When
+those sites are converted, `.Now` becomes `GetLocalNow()`; anything else needs its own issue, test
+and migration reasoning.
 
-The remaining direct clock reads (audit timestamps, `NotificationService`, `SubscriptionService`,
-blob SAS expiry, `PrinterService`) are untouched and still call the static properties.
+Outside analytics the code is mixed. Many services (webhooks, email, bridges, year recaps) inject
+`TimeProvider`; others, such as the audit timestamps in `PrintLogContext`, `NotificationService` and
+`SubscriptionService`, call the static properties, and `PrinterService` and
+`AzureBlobStorageService` do both.
 
 Tests substitute the clock with `SettableTimeProvider` (`PrintLogApi.IntegrationTests/Analytics/`),
 a five-line `TimeProvider`. `FakeTimeProvider` from `Microsoft.Extensions.TimeProvider.Testing` was
@@ -116,7 +123,8 @@ the clock forward. The reasoning is written out at the type.
 
 ## Database
 
-Migrations are auto-applied on startup in `Development` and `E2ETesting` only. Production applies
+Migrations are auto-applied on startup in every environment except `Production` and
+`IntegrationTesting`, so a local run with the `Staging` profile applies them too. Production applies
 them from the deploy workflow (see `docs/agents/deployment.md`) — never rely on startup migration there.
 
 New migrations must be **backwards compatible** (additive only): the old app version is still
@@ -127,11 +135,11 @@ catch, and checking a migration against real SQL Server: `docs/agents/database.m
 
 ## Nullable Reference Types
 
-The migration (#46) is **done and closed**. Both projects are on `<Nullable>enable</Nullable>` with
-`<WarningsAsErrors>nullable</WarningsAsErrors>`, so a new nullable warning fails the build rather
-than accumulating. There are no carve-outs and no per-file `#nullable` directives outside
-`Migrations/` (where EF's generated `#nullable disable` stays) — the project setting is the single
-source of truth, so do not add a header to a new file.
+The migration (#46) is **done and closed**. Every project is on `<Nullable>enable</Nullable>` with
+`<WarningsAsErrors>nullable</WarningsAsErrors>`, set in `Directory.Build.props`, so a new nullable
+warning fails the build rather than accumulating. There are no carve-outs and no per-file
+`#nullable` directives outside `Migrations/` (where EF's generated `#nullable disable` stays) — the
+project setting is the single source of truth, so do not add a header to a new file.
 
 When a nullable warning fires on a value you know is non-null, the fix is to **move the proof** to
 where C# flow analysis sees it — a `[MemberNotNullWhen]` attribute, an `is { } x` pattern, a
@@ -200,9 +208,9 @@ on a DTO it asserts something about deserialized data that nothing enforces. `re
 is a runtime behaviour change dressed as an annotation.
 
 Positional records (`Analytics/`, `ConnectedAgentDto`) keep their non-nullable parameters: the
-constructor is the enforcement, and every one of them is built server-side. #44 corrected the five
-where that premise turned out to be false — the service provably passes null on a documented
-branch, so the parameter is now nullable: `HighlightRef.Id`/`Label`, all four of
+constructor is the enforcement, and every one of them is built server-side. The exceptions are
+parameters where the service provably passes null on a documented branch, so they are
+nullable: `HighlightRef.Id`/`Label`, all four of
 `OverviewHighlights`, `AccuracyGroup`/`AccuracyCallout.Label`, `PrintCostRef.Title`,
 `MaintenanceEvent.Category`/`Description`, and `ActivityResponse.Currency`. Check the call sites
 before adding a non-nullable parameter to one of these.
@@ -263,7 +271,7 @@ nothing about behaviour changed. Four idioms account for nearly all of it.
   Always commented, so the reason survives the next reader.
 
 Anything that needs a real null _guard_ rather than an annotation is a commented `!` pointing at
-**#57** (`grep -rn "#57" --include=*.cs` — 12 sites in 8 files). Those are deferred behaviour
+**#57** (`grep -rn "#57" --include=*.cs PrintLogApi` lists them). Those are deferred behaviour
 changes, not annotation debt: unvalidated webhook payloads, unknown ids that 500 where they should
 404, null elements surviving `Colors` validation. Each preserves a pre-existing
 `NullReferenceException` on purpose, so fixing one is caller-visible and needs its own test. Match
@@ -294,9 +302,12 @@ Writing a new .cs file with the Write tool produces no BOM, so it will fail CI e
 
 GitHub Actions, and the triggers differ in a way that matters:
 
-- `ci.yml` — every push to `main` and every PR targeting `main`. Build and test only.
-- `deploy.yml` — **only on pushing a `v*` tag**. Merging to `main` does not release; tag a commit
-  to deploy it.
+- `ci.yml` — every push to `main` and every PR targeting `main`. Checks only, no deploy: formatting
+  (`dotnet format --verify-no-changes`), build, EF model against migrations, tests, OpenAPI lint
+  and vulnerable packages.
+- `deploy.yml` — releases **only on pushing a `v*` tag**. Merging to `main` does not release; tag a
+  commit to deploy it. A manual run (`workflow_dispatch`) builds and deploys nothing; it only tests
+  the production SQL firewall path.
 
 Everything else about releases (the migration bundle, the temporary SQL firewall rule and its Azure
 identity, `WEBSITE_RUN_FROM_PACKAGE`, the readiness wait) is in `docs/agents/deployment.md`.
