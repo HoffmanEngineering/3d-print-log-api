@@ -6,6 +6,14 @@ namespace PrintLogApi;
 
 public class PrintLogContext : DbContext
 {
+    /// <summary>
+    /// The SQL Server compatibility level EF Core writes SQL for. Pinned to EF Core 10's default:
+    /// EF Core 11 raised it to 160, which changes the SQL (LEAST/GREATEST, for one), and the
+    /// .NET 11 upgrade was not the place to change production's query plans. Pass it to every
+    /// <c>UseSqlServer</c>, so the translation tests check the SQL production runs.
+    /// </summary>
+    public const int SqlServerCompatibilityLevel = 150;
+
     public PrintLogContext(DbContextOptions<PrintLogContext> options) : base(options)
     {
     }

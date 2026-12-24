@@ -12,7 +12,7 @@ namespace PrintLogApi.IntegrationTests.YearRecaps;
 public class YearRecapSqlServerTranslationTests
 {
     private static PrintLogContext SqlServer() => new(new DbContextOptionsBuilder<PrintLogContext>()
-        .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;")
+        .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;", sql => sql.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel))
         .Options);
 
     private static readonly DateTimeOffset From = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);

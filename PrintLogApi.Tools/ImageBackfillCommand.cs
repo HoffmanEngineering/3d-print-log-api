@@ -108,7 +108,7 @@ internal static class ImageBackfillCommand
             Console.WriteLine("Command: repair transparency");
 
         var dbOptions = new DbContextOptionsBuilder<PrintLogContext>()
-            .UseSqlServer(database, sql => sql.EnableRetryOnFailure())
+            .UseSqlServer(database, sql => sql.EnableRetryOnFailure().UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel))
             .Options;
         await using var db = new PrintLogContext(dbOptions);
         var blobs = new AzureBlobStorageService(configuration, TimeProvider.System, new BlobContainerProvisioner());

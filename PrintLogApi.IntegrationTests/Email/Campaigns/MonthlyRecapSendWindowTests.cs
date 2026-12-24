@@ -41,7 +41,10 @@ public class MonthlyRecapSendWindowTests(CustomWebApplicationFactory factory) : 
     [Fact]
     public void EveryZonesSendAfter_LiesInTheWindow_AndTheExtremeZonesReachItsEnds()
     {
-        var zones = TimeZoneInfo.GetSystemTimeZones();
+        // Etc/GMT+12 is added by hand: on Linux GetSystemTimeZones() reads zone.tab, which has no
+        // Etc zones, and only lists one that something else in the process already looked up.
+        // Without this the test passed or failed on which tests ran before it.
+        List<TimeZoneInfo> zones = [.. TimeZoneInfo.GetSystemTimeZones(), TimeZoneInfo.FindSystemTimeZoneById("Etc/GMT+12")];
         for (var hour = 0; hour < 24; hour++)
         {
             for (var first = new DateOnly(2026, 1, 1); first < new DateOnly(2032, 1, 1); first = first.AddMonths(1))

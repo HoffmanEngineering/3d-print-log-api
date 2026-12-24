@@ -79,7 +79,7 @@ public class AchievementPerformanceTests : IClassFixture<CustomWebApplicationFac
     private async Task<DbContextOptions<PrintLogContext>> SqlServerOptionsAsync(Action<DbContextOptionsBuilder<PrintLogContext>>? configure = null)
     {
         var builder = new DbContextOptionsBuilder<PrintLogContext>()
-            .UseSqlServer(SqlServerConnection, sql => sql.EnableRetryOnFailure());
+            .UseSqlServer(SqlServerConnection, sql => sql.EnableRetryOnFailure().UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel));
         configure?.Invoke(builder);
         var options = builder.Options;
         await using var db = new PrintLogContext(options);

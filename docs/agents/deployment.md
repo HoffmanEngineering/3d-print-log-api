@@ -36,7 +36,7 @@ dotnet ef migrations script <LastAppliedMigrationId> --project PrintLogApi --out
 
 ### The app runs from the deployed zip, never from extracted files (#309)
 
-Production is App Service **Linux** (`DOTNETCORE|10.0`) on plan **B1**: one instance and no
+Production is App Service **Linux** (stack `dotnet|11`; see "Changing the .NET version" below) on plan **B1**: one instance and no
 deployment slots, so there is no staging slot to swap. `azure/webapps-deploy@v3` with the publish
 profile deploys through Kudu's OneDeploy (`/api/publish?type=zip`). By default OneDeploy *extracts*
 the zip over `/home/site/wwwroot` while the old process is still running and loading assemblies from
@@ -73,6 +73,23 @@ finished starting. The .NET SDK stamps the commit into the assembly's informatio
 nothing sets it by hand; a build outside a git checkout reports `null`. If the step times out, its
 error names the commit that was answering instead: the migrations and the package are already
 deployed, so check the App Service log for a failed start before re-running.
+
+### Changing the .NET version
+
+The app is framework-dependent, so it runs only on an App Service stack with its major version, and
+the stack is App Service configuration that no workflow changes. A build for a newer .NET does not
+start on the old stack, and an old build does not start on the new one (it does not roll forward
+across majors). With no staging slot, the switch and the release go together:
+
+1. Merge, tag, and let `deploy.yml` reach the production approval.
+2. Switch the stack, which restarts the app; the old build stops serving here:
+   `az webapp config set -g 3d-print-log-production -n 3d-print-log-api-prod --linux-fx-version "dotnet|11"`
+   (`az webapp list-runtimes --os linux` lists the exact strings).
+3. Approve the deploy at once. "Wait for the API to serve" passes when the new build answers.
+
+To shorten the gap, set `DOTNET_ROLL_FORWARD=Major` as an app setting first: the old build then
+starts on the new stack too. Remove it once the new build is serving. Rolling back means both steps
+in reverse: the old stack string, and a redeploy of the older tag.
 
 ### The workflow opens the SQL firewall for its own runner
 

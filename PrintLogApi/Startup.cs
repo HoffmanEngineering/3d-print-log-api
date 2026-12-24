@@ -95,6 +95,7 @@ public class Startup
                         maxRetryCount: 5,
                         maxRetryDelay: TimeSpan.FromSeconds(30),
                         errorNumbersToAdd: null);
+                    sqlOptions.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel);
                 });
             opts.AddAchievementInterceptors(sp);
         });

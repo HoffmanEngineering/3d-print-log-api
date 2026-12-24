@@ -1,6 +1,5 @@
 ﻿using System.Net;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Authentication.Devices;
 using PrintLogApi.Models.DTOs.Printer;
 using PrintLogApi.Services;
