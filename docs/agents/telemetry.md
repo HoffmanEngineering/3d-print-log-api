@@ -8,9 +8,9 @@
   dependencies, and it must stay that way: App Service pulls a failing instance from rotation and replaces it after a sustained failure, so a check that touched SQL would report
   every instance unhealthy during a database blip and turn a recoverable outage into an app-wide
   restart loop.
-- `/health/ready` — **readiness**. Probes SQL Server and returns per-check JSON. `deploy.yml` polls
-  it after every deploy (see `docs/agents/deployment.md`); nothing else does. Never point the platform's health
-  check at it.
+- `/health/ready` — **readiness**. Probes SQL Server and returns per-check JSON plus the
+  `commit` the build came from. `deploy.yml` polls it after every deploy until its own commit answers
+  (see `docs/agents/deployment.md`); nothing else does. Never point the platform's health check at it.
 
 The JSON omits each check's exception and description on purpose — the endpoint is anonymous, and a
 SQL connection failure message carries the server name and often the credentials it tried.

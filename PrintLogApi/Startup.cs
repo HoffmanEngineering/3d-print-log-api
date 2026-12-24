@@ -1,4 +1,5 @@
 ﻿using System.IO.Compression;
+using System.Reflection;
 using System.Security.Claims;
 using System.Security.Principal;
 using System.Text.Json;
@@ -57,7 +58,8 @@ public class Startup
     // This method gets called by the runtime. Use this method to add services to the container.
     public void ConfigureServices(IServiceCollection services)
     {
-        services.AddControllers()
+        // A workspace the caller is not a member of is a 404, like a missing resource.
+        services.AddControllers(options => options.Filters.Add<global::PrintLogApi.Workspaces.WorkspaceExceptionFilter>())
             .AddJsonOptions(options =>
             {
                 // Insert, not assign: the chain already holds ASP.NET Core's
@@ -164,6 +166,7 @@ public class Startup
         services.AddScoped<IProcessedImageWriter, ProcessedImageWriter>();
         services.AddTransient<IFilamentService, FilamentService>();
         services.AddTransient<IMediaStorageQuotaService, MediaStorageQuotaService>();
+        services.AddScoped<PrintLogApi.Services.PlanLimits.IPlanLimits, PrintLogApi.Services.PlanLimits.PlanLimits>();
         services.AddTransient<IFilamentImageService, FilamentImageService>();
         services.AddTransient<IPrinterImageService, PrinterImageService>();
         services.AddTransient<IUserApiKeyService, UserApiKeyService>();
@@ -281,6 +284,11 @@ public class Startup
         services.AddOptions<Services.SlicerSettings.CuraSettingsRetentionOptions>()
             .Bind(Configuration.GetSection(Services.SlicerSettings.CuraSettingsRetentionOptions.SectionName));
         services.AddHostedService<Services.SlicerSettings.CuraSettingsRetentionJob>();
+        // Fills in personal workspaces for what the previous app version wrote during a deploy.
+        services.AddHostedService<global::PrintLogApi.Workspaces.WorkspaceCatchUpService>();
+        services.AddScoped<global::PrintLogApi.Workspaces.IWorkspaceCallers, global::PrintLogApi.Workspaces.WorkspaceCallers>();
+        services.AddScoped<global::PrintLogApi.Workspaces.IWorkspaceContext, global::PrintLogApi.Workspaces.WorkspaceContext>();
+        services.AddSingleton<global::PrintLogApi.Workspaces.IWorkspaceAccess, global::PrintLogApi.Workspaces.WorkspaceAccess>();
         // Deletes accounts once their deactivation grace period is over. Replaced the Azure
         // Function that called the anonymous DELETE /api/Users/pending-deactivation.
         services.AddPendingUserDeletion(Configuration, Environment);
@@ -679,7 +687,9 @@ public class Startup
     }
 
     /// <summary>
-    /// Writes the readiness report as JSON: overall status plus one entry per check.
+    /// Writes the readiness report as JSON: overall status, the commit this build came from and
+    /// one entry per check. The deploy workflow waits for its own commit here, because the old
+    /// process keeps answering while the new one starts.
     ///
     /// Only the check name, status, and duration are emitted. A failing check's Exception and
     /// Description are deliberately left out — this endpoint is anonymous, and a SQL connection
@@ -692,6 +702,7 @@ public class Startup
         var payload = new
         {
             status = report.Status.ToString(),
+            commit = BuildCommit,
             totalDurationMs = report.TotalDuration.TotalMilliseconds,
             checks = report.Entries.Select(entry => new
             {
@@ -703,6 +714,14 @@ public class Startup
 
         return context.Response.WriteAsync(JsonSerializer.Serialize(payload));
     }
+
+    /// <summary>
+    /// The git commit the SDK stamps into the informational version ("1.0.0+{commit}"), or null
+    /// for a build made outside a git checkout, such as the Docker image's.
+    /// </summary>
+    private static readonly string? BuildCommit = typeof(Startup).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        .Split('+', 2).ElementAtOrDefault(1);
 
     private const string LiveTag = "live";
     private const string ReadyTag = "ready";

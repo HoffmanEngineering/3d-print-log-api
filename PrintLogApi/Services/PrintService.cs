@@ -2254,18 +2254,6 @@ public sealed class PrintService(
         return existingPrint;
     }
 
-    public async Task<int> GetMaxImagesPerPrint(long userId)
-    {
-        var subscription = await context.Subscriptions
-            .Where(s => s.UserId == userId)
-            .AsNoTracking()
-            .SingleOrDefaultAsync();
-
-        return subscription?.Status == SubscriptionStatus.Active
-            ? SubscriptionLimits.ProMaxImages
-            : SubscriptionLimits.FreeMaxImages;
-    }
-
     public async Task SetDefaultImage(long printId, int newDefaultImageId)
     {
         var print = await GetPrintById(printId);

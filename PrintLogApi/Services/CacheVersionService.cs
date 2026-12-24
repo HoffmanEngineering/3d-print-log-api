@@ -18,40 +18,37 @@ namespace PrintLogApi.Services;
 public class CacheVersionService(IMemoryCache cache) : ICacheVersionService
 {
     private const string VERSION_PREFIX = "cache_version_user_";
+    private const string WORKSPACE_VERSION_PREFIX = "cache_version_workspace_";
 
     /// <inheritdoc />
-    public string GetUserCacheVersion(long userId)
-    {
-        var key = $"{VERSION_PREFIX}{userId}";
+    public string GetUserCacheVersion(long userId) => Get($"{VERSION_PREFIX}{userId}");
 
+    /// <inheritdoc />
+    public void InvalidateUserCache(long userId) => Renew($"{VERSION_PREFIX}{userId}");
+
+    /// <inheritdoc />
+    public string GetWorkspaceCacheVersion(long workspaceId) => Get($"{WORKSPACE_VERSION_PREFIX}{workspaceId}");
+
+    /// <inheritdoc />
+    public void InvalidateWorkspaceCache(long workspaceId) => Renew($"{WORKSPACE_VERSION_PREFIX}{workspaceId}");
+
+    private static MemoryCacheEntryOptions Options() => new MemoryCacheEntryOptions()
+        .SetSize(CacheBudget.SmallEntryBytes)
+        .SetSlidingExpiration(TimeSpan.FromHours(24))
+        .SetAbsoluteExpiration(TimeSpan.FromDays(7));
+
+    private string Get(string key)
+    {
         if (!cache.TryGetValue(key, out string? version))
         {
             version = Guid.NewGuid().ToString("N");
-
-            var cacheOptions = new MemoryCacheEntryOptions()
-                .SetSize(CacheBudget.SmallEntryBytes)
-                .SetSlidingExpiration(TimeSpan.FromHours(24))
-                .SetAbsoluteExpiration(TimeSpan.FromDays(7));
-
-            cache.Set(key, version, cacheOptions);
+            cache.Set(key, version, Options());
         }
 
-        // Null-forgiven: nothing ever caches a null under this key - the miss branch above
-        // assigns one, and InvalidateUserCache only ever stores a fresh GUID.
+        // Null-forgiven: nothing ever caches a null under these keys - the miss branch above
+        // assigns one, and Renew only ever stores a fresh GUID.
         return version!;
     }
 
-    /// <inheritdoc />
-    public void InvalidateUserCache(long userId)
-    {
-        var key = $"{VERSION_PREFIX}{userId}";
-        var newVersion = Guid.NewGuid().ToString("N");
-
-        var cacheOptions = new MemoryCacheEntryOptions()
-            .SetSize(CacheBudget.SmallEntryBytes)
-            .SetSlidingExpiration(TimeSpan.FromHours(24))
-            .SetAbsoluteExpiration(TimeSpan.FromDays(7));
-
-        cache.Set(key, newVersion, cacheOptions);
-    }
+    private void Renew(string key) => cache.Set(key, Guid.NewGuid().ToString("N"), Options());
 }

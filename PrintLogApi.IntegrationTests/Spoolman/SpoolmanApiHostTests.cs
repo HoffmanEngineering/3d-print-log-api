@@ -4,6 +4,7 @@ using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Services;
 using PrintLogApi.Services.Spoolman;
+using PrintLogApi.Workspaces;
 using Xunit;
 
 namespace PrintLogApi.IntegrationTests.Spoolman;
@@ -108,7 +109,9 @@ public class SpoolmanSqlServerTests(EmailPipelineSqlServerTests.SqlServerFactory
         SpoolmanInventory inventory;
         using (var scope = factory.Services.CreateScope())
         {
-            inventory = await scope.ServiceProvider.GetRequiredService<ISpoolmanInventoryService>().GetInventoryAsync(user.Id, Ct);
+            var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+            var workspaceId = await PersonalWorkspaces.GetOrCreateAsync(db, user.Id, Ct);
+            inventory = await scope.ServiceProvider.GetRequiredService<ISpoolmanInventoryService>().GetInventoryAsync(user.Id, workspaceId, Ct);
         }
 
         var spool = Assert.Single(inventory.Spools);

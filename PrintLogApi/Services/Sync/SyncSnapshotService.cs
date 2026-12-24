@@ -46,7 +46,7 @@ public interface ISyncSnapshotService
     /// the caller already holds a tag; when it says yes, the result carries no snapshot and the
     /// cached core is not touched if it can be avoided.
     /// </summary>
-    Task<SyncSnapshotResult> GetAsync(long userId, SyncZone? zone, DateTimeOffset now, Func<string, bool> notModified, CancellationToken ct);
+    Task<SyncSnapshotResult> GetAsync(long userId, long workspaceId, SyncZone? zone, DateTimeOffset now, Func<string, bool> notModified, CancellationToken ct);
 }
 
 /// <summary>
@@ -102,9 +102,9 @@ public sealed class SyncSnapshotService(
 
     private static string ZoneKey(long userId, string guid) => $"sync_zone:{userId}:{guid}";
 
-    public async Task<SyncSnapshotResult> GetAsync(long userId, SyncZone? zone, DateTimeOffset now, Func<string, bool> notModified, CancellationToken ct)
+    public async Task<SyncSnapshotResult> GetAsync(long userId, long workspaceId, SyncZone? zone, DateTimeOffset now, Func<string, bool> notModified, CancellationToken ct)
     {
-        var guid = cacheVersion.GetUserCacheVersion(userId);
+        var guid = cacheVersion.WorkspaceAndUserVersion(workspaceId, userId);
         var version = SyncValidators.Version(userId, guid);
 
         zone ??= await SavedZoneAsync(userId, guid, ct);

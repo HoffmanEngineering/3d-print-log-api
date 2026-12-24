@@ -73,6 +73,8 @@ public class UserService(PrintLogContext context, TelemetryClient telemetry, Tim
         };
 
         context.Users.Add(newUser);
+        // In the same save, so no user ever exists without a personal workspace.
+        Workspaces.PersonalWorkspaces.AddFor(context, newUser);
 
         try
         {

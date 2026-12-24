@@ -2,9 +2,12 @@
 
 GitHub Actions, and the triggers differ in a way that matters:
 
-- `ci.yml` — every push to `main` and every PR targeting `main`. Build and test only.
-- `deploy.yml` — **only on pushing a `v*` tag**. Merging to `main` does not release; tag a commit
-  to deploy it.
+- `ci.yml` — every push to `main` and every PR targeting `main`. Checks only, no deploy: formatting
+  (`dotnet format --verify-no-changes`), build, EF model against migrations, tests, OpenAPI lint
+  and vulnerable packages.
+- `deploy.yml` — releases **only on pushing a `v*` tag**. Merging to `main` does not release; tag a
+  commit to deploy it. A manual run (`workflow_dispatch`) builds and deploys nothing; it only tests
+  the production SQL firewall path.
 
 `deploy.yml` builds, tests, publishes, and produces two artifacts — a `migration-script` for review
 and an `efbundle` to apply. The deploy job is gated on the `production` GitHub Environment, so it
@@ -60,11 +63,16 @@ workflow does not set it: it is App Service configuration, which only the owner 
   Nothing in the workflow can see app settings with a publish profile, so check it with
   `az webapp config appsettings list` when the deploy-time exceptions come back.
 
-After the deploy step, **"Wait for the API to serve"** polls `https://api.3dprintlog.com/health/ready`
-every 10 seconds for up to 5 minutes and passes on three 200s in a row. `publish-release` and
-`publish-mcp-registry` need the deploy job, so a release is announced only once the new build is
-serving and can reach SQL Server. The check cannot tell the old process from the new one (no
-version is exposed); three passes in a row after the restart is the approximation.
+After the deploy step, **"Wait for the API to serve"** (`.github/scripts/wait-until-serving.sh`)
+polls `https://api.3dprintlog.com/health/ready` every 10 seconds for up to 10 minutes and passes on
+three 200s in a row **whose `commit` is the released one**. `publish-release` and
+`check-mcp-registry` need the deploy job, so a release is announced only once the new build is
+serving and can reach SQL Server. The commit matters because the old process keeps answering while
+the new one starts: v1.24.0's checks passed at 01:49 UTC, two minutes before the new process
+finished starting. The .NET SDK stamps the commit into the assembly's informational version, so
+nothing sets it by hand; a build outside a git checkout reports `null`. If the step times out, its
+error names the commit that was answering instead: the migrations and the package are already
+deployed, so check the App Service log for a failed start before re-running.
 
 ### The workflow opens the SQL firewall for its own runner
 
