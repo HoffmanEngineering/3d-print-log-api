@@ -38,24 +38,73 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
         var previousFilter = PreviousWindow.For(filter, now);
         if (previousFilter is null) return current;
 
-        var previous = await Compute(userId, previousFilter, now, ct);
+        var previous = await PreviousSpend(userId, previousFilter, ct);
 
         // Only the SCALAR tiles carry a delta. A bucket-by-bucket delta on a series is a
         // different chart, not a delta, and the spec asks for tile deltas.
         return current with
         {
-            TotalSpend = current.TotalSpend with { Previous = PreviousWindow.Usable(previous.TotalSpend.Value) },
-            FilamentSpend = current.FilamentSpend with { Previous = PreviousWindow.Usable(previous.FilamentSpend.Value) },
-            ElectricitySpend = current.ElectricitySpend with { Previous = PreviousWindow.Usable(previous.ElectricitySpend.Value) },
-            MaintenanceSpend = current.MaintenanceSpend with { Previous = PreviousWindow.Usable(previous.MaintenanceSpend.Value) },
-            CostOfFailure = current.CostOfFailure with { Previous = PreviousWindow.Usable(previous.CostOfFailure.Value) },
+            TotalSpend = current.TotalSpend with { Previous = PreviousWindow.Usable(previous.Total) },
+            FilamentSpend = current.FilamentSpend with { Previous = PreviousWindow.Usable(previous.Filament) },
+            ElectricitySpend = current.ElectricitySpend with { Previous = PreviousWindow.Usable(previous.Electricity) },
+            MaintenanceSpend = current.MaintenanceSpend with { Previous = PreviousWindow.Usable(previous.Maintenance) },
+            CostOfFailure = current.CostOfFailure with { Previous = PreviousWindow.Usable(previous.Failures) },
         };
+    }
+
+    /// <summary>The tab's five money tiles for one window. Null means nothing could be priced.</summary>
+    private sealed record Spend(
+        decimal? Total, decimal? Filament, decimal? Electricity, decimal? Maintenance, decimal? Failures)
+    {
+        public static readonly Spend Unknown = new(null, null, null, null, null);
+    }
+
+    /// <summary>
+    /// The previous window's tiles, and nothing else: its charts, groups, extremes and coverage
+    /// are never shown, so they are not queried.
+    /// </summary>
+    private async Task<Spend> PreviousSpend(long userId, AnalyticsFilter filter, CancellationToken ct)
+    {
+        filter.TryResolveTimeZone(out var zone);
+
+        var scoped = AnalyticsQueryScope.Scope(
+            context.Prints.AsNoTracking(), userId, filter, filter.FromDate, filter.ToDate);
+
+        var projection = await AnalyticsCostProjection.Project(context, userId, scoped, ct);
+        if (projection.RowCapExceeded) return Spend.Unknown;
+
+        // The coverage is thrown away; only the current window's is shown.
+        var maintenance = await LoadMaintenance(
+            userId, filter, zone ?? TimeZoneInfo.Utc, new CoverageBuilder("prints"), ct);
+        return SpendOf(projection.Prints, maintenance);
+    }
+
+    /// <summary>Shared by both windows, so a tile and its delta can never follow different rules.</summary>
+    private static Spend SpendOf(
+        IReadOnlyList<CostedPrint> prints,
+        IReadOnlyList<(long PrinterId, DateOnly Date, DateTimeOffset Instant, decimal Cost)> maintenance)
+    {
+        var filament = Sum(prints.Select(p => p.FilamentCost));
+        var electricity = Sum(prints.Select(p => p.ElectricityCost));
+        var maintenanceSpend = maintenance.Count == 0
+            ? (decimal?)null
+            : maintenance.Sum(m => m.Cost);
+
+        var total = filament is null && electricity is null && maintenanceSpend is null
+            ? (decimal?)null
+            : (filament ?? 0m) + (electricity ?? 0m) + (maintenanceSpend ?? 0m);
+
+        var failures = Sum(prints
+            .Where(p => p.Status == Print.PrintStatus.Failed || p.Status == Print.PrintStatus.Cancelled)
+            .Select(p => p.Total));
+
+        return new Spend(total, filament, electricity, maintenanceSpend, failures);
     }
 
     /// <param name="now">
     /// The caller's single clock read. A filter with no ToDate means "up to now", so this is
-    /// what closes the window — it is a parameter rather than a field read so that the two
-    /// computations behind one response cannot disagree about when "now" was.
+    /// what closes the window — it is a parameter rather than a field read so that nothing
+    /// behind one response can disagree about when "now" was.
     /// </param>
     private async Task<CostsResponse> Compute(
         long userId, AnalyticsFilter filter, DateTimeOffset now, CancellationToken ct)
@@ -84,21 +133,9 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
             coverage.Exclude(reason, count);
         coverage.Counted = projection.Prints.Count(p => p.Total.HasValue);
 
-        var filamentSpend = Sum(projection.Prints.Select(p => p.FilamentCost));
-        var electricitySpend = Sum(projection.Prints.Select(p => p.ElectricityCost));
-
         var maintenance = await LoadMaintenance(userId, filter, zone, coverage, ct);
-        var maintenanceSpend = maintenance.Count == 0
-            ? (decimal?)null
-            : maintenance.Sum(m => m.Cost);
-
-        var total = filamentSpend is null && electricitySpend is null && maintenanceSpend is null
-            ? (decimal?)null
-            : (filamentSpend ?? 0m) + (electricitySpend ?? 0m) + (maintenanceSpend ?? 0m);
-
-        var failureTotal = Sum(projection.Prints
-            .Where(p => p.Status == Print.PrintStatus.Failed || p.Status == Print.PrintStatus.Cancelled)
-            .Select(p => p.Total));
+        var (total, filamentSpend, electricitySpend, maintenanceSpend, failureTotal) =
+            SpendOf(projection.Prints, maintenance);
 
         var byMaterialType = await ByFilamentAttribute(userId, scoped, projection, byBrand: false, ct);
         var byBrand = await ByFilamentAttribute(userId, scoped, projection, byBrand: true, ct);
