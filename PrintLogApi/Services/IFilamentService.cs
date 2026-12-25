@@ -106,6 +106,20 @@ public interface IFilamentService
     bool FilamentExists(Guid id);
     Task<string[]> GetFilamentBrands(long userId);
     Task<Filament?> GetFilamentById(Guid id);
+
+    /// <summary>
+    /// The spool with its adjustments and tags, untracked and WITHOUT the prints that used it, for
+    /// showing its detail. Mapped to a <see cref="FilamentDetailDto"/> its remaining weight, used
+    /// weight and print count are wrong until <see cref="HydrateUsageFiguresAsync"/> fills them in.
+    /// </summary>
+    Task<Filament?> GetFilamentWithoutPrints(Guid id);
+
+    /// <summary>
+    /// Sets the figures a detail derives from the spool's prints, added up in SQL. False when the
+    /// spool no longer exists.
+    /// </summary>
+    Task<bool> HydrateUsageFiguresAsync(FilamentDetailDto dto, CancellationToken ct = default);
+
     /// <summary>
     /// The user's filament carrying this tag UID, in any case and with any separators (#147), or
     /// null when none does. Throws <see cref="Exceptions.BadRequestException"/> when the UID is
