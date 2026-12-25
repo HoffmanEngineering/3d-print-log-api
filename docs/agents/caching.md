@@ -120,7 +120,8 @@ satisfy the two rules the original issue set: vary by `User.GetUserId()`, and pa
 
 ## Response Compression
 
-Brotli and Gzip, wired in `Startup.ConfigureResponseCompression` and placed in the pipeline
+Zstandard, Brotli and Gzip, preferred in that order, wired in
+`Startup.ConfigureResponseCompression` and placed in the pipeline
 immediately **inside** `UseClientAbortHandling`. Both of those details carry reasoning that is not
 obvious and is written out in full at those two sites — read them before changing either.
 
@@ -139,8 +140,9 @@ The two things most likely to be "tidied" into a regression:
   before that ships** — start at the responses that return a secret alongside caller-supplied
   text: `POST /api/UserApiKeys`, and `POST /api/Webhooks` and `POST /api/Webhooks/{id}/rotate-secret`
   (the signing secret next to the caller's URL and description).
-- **Both providers are on `CompressionLevel.Fastest`, and raising either is a CPU decision, not a
-  tuning preference.** The measurements are in the doc comment. Brotli `SmallestSize` is a 600x CPU
+- **Brotli and Gzip are on `CompressionLevel.Fastest` and Zstandard on quality 1 (its default is 3),
+  and raising any of them is a CPU decision, not a tuning preference.** The measurements are in the doc
+  comment. Brotli `SmallestSize` is a 600x CPU
   increase for three percentage points — never use it on a request thread. Gzip `Optimal` is the
   more tempting one (35% fewer bytes for 0.2 ms) and was deliberately rejected: gzip is reached
   only by clients that cannot do brotli, but it is also whichever codec an attacker names in
