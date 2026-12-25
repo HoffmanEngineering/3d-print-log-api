@@ -2681,14 +2681,21 @@ public sealed class PrintService(
         // per project, exactly as the project pages total them.
         // The resin in mL (#294) rides along: each row by FilamentProfile.UsageRowMl, as the
         // project pages total it.
-        var projectFilamentTotals = await context.PrintFilament
+        //
+        // The rows are summed here, not with a SQL GROUP BY: a resolved row reads its spool
+        // through a navigation, and grouping over that made EF write each SUM as a subquery
+        // that runs again for every group.
+        var projectUsageRows = await context.PrintFilament
             .Where(pf => pf.Print.CreatedById == userId && pf.Print.ProjectId != null)
             .Select(ExpressionSplice.With((PrintFilament pf, double mg, double ml) => new { pf.Print.ProjectId, Mg = (long)Math.Round(mg), Ml = ml },
                 FilamentProfile.UsageRowMg, FilamentProfile.UsageRowMl))
-            .GroupBy(x => x.ProjectId)
-            .Select(g => new { ProjectId = g.Key, Mg = g.Sum(x => x.Mg), Ml = g.Sum(x => x.Ml) })
             .AsNoTracking()
             .ToListAsync(ct);
+
+        var projectFilamentTotals = projectUsageRows
+            .GroupBy(x => x.ProjectId)
+            .Select(g => new { ProjectId = g.Key, Mg = g.Sum(x => x.Mg), Ml = g.Sum(x => x.Ml) })
+            .ToList();
 
         var projectFilamentLookup = projectFilamentTotals
             // Non-null by the Where; the row is still needed for the value selector.
@@ -2745,21 +2752,24 @@ public sealed class PrintService(
         // materialized above, and IX_PrintFilament_PrintId includes every measure, so seeking
         // on them covers the usage rows. Since #229 each row also joins its spool for density
         // and diameter, so a row recorded only as a length or volume counts.
-        var standalonePrintIds = standalonePrintList.Select(p => p.Id).ToList();
-
+        //
+        // Only the material sort reads these totals, so no other sort loads them. The rows are
+        // summed here for the same reason as the project totals above: as a SQL GROUP BY this was
+        // one subquery per print, each parsing the whole id list again, which took seconds for a
+        // user with thousands of prints.
         var standaloneFilamentLookup = new Dictionary<long, long>();
-        if (standalonePrintIds.Count > 0)
+        if (query.SortColumn == PrintSummarySortColumn.FilamentUsage && standalonePrintList.Count > 0)
         {
-            var standaloneFilamentTotals = await context.PrintFilament
+            var standalonePrintIds = standalonePrintList.Select(p => p.Id).ToList();
+            var standaloneUsageRows = await context.PrintFilament
                 .Where(pf => standalonePrintIds.Contains(pf.PrintId))
                 .Select(ExpressionSplice.With((PrintFilament pf, double mg) => new { pf.PrintId, Mg = (long)Math.Round(mg) }, FilamentProfile.UsageRowMg))
-                .GroupBy(x => x.PrintId)
-                .Select(g => new { PrintId = g.Key, Mg = g.Sum(x => x.Mg) })
                 .AsNoTracking()
                 .ToListAsync(ct);
 
-            standaloneFilamentLookup = standaloneFilamentTotals
-                .ToDictionary(x => x.PrintId, x => x.Mg);
+            standaloneFilamentLookup = standaloneUsageRows
+                .GroupBy(x => x.PrintId)
+                .ToDictionary(g => g.Key, g => g.Sum(x => x.Mg));
         }
 
         var standaloneSortKeys = standalonePrintList.Select(p => new FeedSortItem
