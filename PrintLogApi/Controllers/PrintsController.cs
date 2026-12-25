@@ -1729,6 +1729,9 @@ public class PrintsController(
             };
         }
 
+        // The print's owner sees the count in their lists, whoever commented.
+        cacheVersionService.InvalidateUserCache(print.CreatedById);
+
         // Null-forgiven: the comment was just persisted, so the re-read always finds it.
         var mappedComment = await commentService.GetCommentDetailById(comment.Id);
 
@@ -1780,6 +1783,7 @@ public class PrintsController(
 
         // Delete the print and comment:
         await commentService.DeleteCommentById(commentId);
+        cacheVersionService.InvalidateUserCache(print.CreatedById);
 
         return Ok();
     }
