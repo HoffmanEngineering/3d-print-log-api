@@ -26,6 +26,13 @@ public static class SpoolTagServiceCollectionExtensions
         services.AddSingleton<ITagDecoder, NdefOpenSpoolDecoder>();
         services.AddSingleton<TagDecoderRegistry>();
 
+        // Writing: listed in the order the app shows the formats.
+        services.AddSingleton<Writing.ITagEncoder, Writing.AnycubicAceEncoder>();
+        services.AddSingleton<Writing.ITagEncoder, Writing.OpenSpoolEncoder>();
+        services.AddSingleton<Writing.TagWriteGuard>();
+        services.AddScoped<Writing.TagFormatRecommender>();
+        services.AddScoped<Writing.TagWriteService>();
+
         return services;
     }
 
