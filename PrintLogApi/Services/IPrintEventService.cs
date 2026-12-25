@@ -35,10 +35,15 @@ public interface IPrintEventService
     Task<bool> DropNotifierEventForBridge(long userId, long printerId, string kind);
 
     /// <summary>
-    /// True when the printer has a live Moonraker bridge connection, as for
-    /// <see cref="DropNotifierEventForBridge"/>, but read-only: nothing is counted. Spoolman
-    /// <c>/use</c> records nothing while this is true, even on a notifier print that started
-    /// before the bridge went live and whose finish will still close it (#295).
+    /// The printer's newest Printing print logged by the notifier, or null, with whether the
+    /// printer has a live Moonraker bridge connection, as for
+    /// <see cref="DropNotifierEventForBridge"/> but read-only: a report is not a notifier event, so
+    /// nothing is counted. Spoolman <c>/use</c> records nothing while a bridge is live, even on a
+    /// notifier print that started before the bridge went live and whose finish will still close
+    /// it (#295). One statement, because a report arrives every few seconds of every print.
     /// </summary>
-    Task<bool> IsBridgeLive(long userId, long printerId);
+    Task<OpenNotifierPrint?> FindOpenNotifierPrint(long userId, long printerId, CancellationToken ct);
 }
+
+/// <summary>See <see cref="IPrintEventService.FindOpenNotifierPrint"/>.</summary>
+public sealed record OpenNotifierPrint(long PrintId, bool BridgeLive);

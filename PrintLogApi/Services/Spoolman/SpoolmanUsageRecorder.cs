@@ -1,8 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
-using PrintLogApi.Controllers;
 using PrintLogApi.Extensions;
 using PrintLogApi.Models;
-using static PrintLogApi.Models.Print;
 
 namespace PrintLogApi.Services.Spoolman;
 
@@ -20,6 +18,9 @@ public enum SpoolmanUseOutcome
 
     /// <summary>The printer has no Printing print logged by the notifier.</summary>
     NoPrint,
+
+    /// <summary>The spool was deleted after the caller's cached inventory was read.</summary>
+    NoSpool,
 }
 
 /// <summary>
@@ -50,26 +51,19 @@ public class SpoolmanUsageRecorder(
             return SpoolmanUseOutcome.NoPrinter;
         }
 
-        // Read-only: a report is not a notifier event, so it is not counted as a dropped one.
-        if (await printEvents.IsBridgeLive(userId, printer))
-        {
-            return SpoolmanUseOutcome.Bridge;
-        }
-
-        // Newest by Id: StartDate is a DateTimeOffset, which SQLite cannot order by.
-        var printId = await context.Prints
-            .Where(p => p.PrinterId == printer
-                && p.CreatedById == userId
-                && p.Status == PrintStatus.Printing
-                && p.ExternalSource == MoonrakerController.NotifierSource)
-            .OrderByDescending(p => p.Id)
-            .Select(p => (long?)p.Id)
-            .FirstOrDefaultAsync(ct);
-        if (printId is not { } print)
+        // Both answers in one statement, and neither cached: a report arrives every few seconds of
+        // every print, and must stop counting as soon as a bridge goes live or the print closes.
+        if (await printEvents.FindOpenNotifierPrint(userId, printer, ct) is not { } open)
         {
             return SpoolmanUseOutcome.NoPrint;
         }
 
+        if (open.BridgeLive)
+        {
+            return SpoolmanUseOutcome.Bridge;
+        }
+
+        var print = open.PrintId;
         var now = clock.GetUtcNow();
 
         // The common case, every few seconds for the length of the print: one statement, so two
@@ -78,6 +72,14 @@ public class SpoolmanUsageRecorder(
         if (await IncrementAsync(print, filamentId, millimetres, now, ct) > 0)
         {
             return SpoolmanUseOutcome.Recorded;
+        }
+
+        // First report of the spool on this print, which may also load it onto the printer. The id
+        // came from a cached inventory, so check the spool is still there: loading a deleted one
+        // breaks a foreign key.
+        if (!await context.Filaments.AnyAsync(f => f.Id == filamentId, ct))
+        {
+            return SpoolmanUseOutcome.NoSpool;
         }
 
         context.SpoolmanUsages.Add(new SpoolmanUsage
