@@ -309,7 +309,8 @@ public class PrintsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PrintDetailDTO>> GetPrintById(long id)
     {
-        var print = await printService.GetPrintById(id);
+        // Only who owns it and who may see it; the projection below reads what is returned.
+        var print = await printService.GetPrintForAccessCheck(id);
 
         if (print == null)
         {

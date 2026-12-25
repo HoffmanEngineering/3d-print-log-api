@@ -656,6 +656,13 @@ public sealed class PrintService(
         return print;
     }
 
+    public Task<Print?> GetPrintForAccessCheck(long id) =>
+        context.Prints
+            .AsNoTracking()
+            .Include(p => p.Printer)
+            .Where(p => p.Id == id)
+            .FirstOrDefaultAsync();
+
     public Task<PrintEditors?> GetPrintEditors(long id) =>
         context.Prints
             .AsNoTracking()
