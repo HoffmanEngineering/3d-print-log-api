@@ -50,6 +50,21 @@ jobs:
           name: app
           path: ./publish
 
+  # The efbundle the deploy job runs against production, built beside the app rather than after it:
+  # `dotnet ef migrations bundle` compiles the project again for linux-x64 and shares nothing with
+  # the app's own build.
+  migrations-bundle:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
       # Restores dotnet-ef from dotnet-tools.json, which pins it to the same version as the EF Core
       # packages. This step previously ran `dotnet tool install --global dotnet-ef`, which ignores
       # that pin and installs whatever is newest.
@@ -218,7 +233,7 @@ jobs:
 
   deploy:
     if: github.event_name == 'push'
-    needs: [build, test, migration-script]
+    needs: [build, migrations-bundle, test, migration-script]
     runs-on: ubuntu-latest
     # Requires manual approval — configure required reviewers in repo Settings → Environments → production
     # Reviewers receive a GitHub notification and can review the migration-script artifact before approving
