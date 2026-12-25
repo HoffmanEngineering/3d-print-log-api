@@ -39,6 +39,12 @@ public interface IProjectService
     Task<Project?> GetProjectByIdAsync(Guid id);
 
     /// <summary>
+    /// The project's own row, untracked, with no images or prints: enough to decide who may change
+    /// it. Mapping it to a DTO would report no prints and no images.
+    /// </summary>
+    Task<Project?> GetProjectForAccessCheckAsync(Guid id);
+
+    /// <summary>
     /// Ids of every project whose view status is <see cref="Project.PubliclyListedViewStatus"/>,
     /// ordered by id. Unpaginated: it feeds the sitemap.
     /// </summary>
