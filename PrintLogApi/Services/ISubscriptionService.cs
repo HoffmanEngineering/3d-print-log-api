@@ -17,12 +17,6 @@ public interface ISubscriptionService
     Task CancelSubscriptionAtPeriodEnd(long userId);
 
     /// <summary>
-    /// Cancels the user's active subscription immediately with no proration.
-    /// Does nothing if the user has no active subscription.
-    /// </summary>
-    Task CancelSubscriptionImmediately(long userId);
-
-    /// <summary>
     /// Un-cancels a subscription that was set to cancel at period end.
     /// Does nothing if the subscription is not active or not flagged for cancellation.
     /// </summary>

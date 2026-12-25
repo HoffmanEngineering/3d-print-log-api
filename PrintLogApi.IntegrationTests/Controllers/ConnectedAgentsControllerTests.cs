@@ -46,7 +46,6 @@ public class ConnectedAgentsControllerTests
             throw new NotImplementedException();
 
         public Task DeleteUser(string? oauthUserId) => Task.CompletedTask;
-        public Task<string> GetManagementApiBearerToken() => Task.FromResult(string.Empty);
         public Task<string?> GetUserEmail(string oauthUserId, CancellationToken ct) => Task.FromResult<string?>(null);
     }
 

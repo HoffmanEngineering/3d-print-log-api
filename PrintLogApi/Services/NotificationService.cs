@@ -65,11 +65,6 @@ public class NotificationService(
     internal static IQueryable<Notification> Unread(IQueryable<Notification> notifications, long userId) =>
         notifications.Where(n => n.UserId == userId && !n.IsRead);
 
-    public async Task<int> GetUnreadCountForUser(long userId)
-    {
-        return await Unread(context.Notifications, userId).CountAsync();
-    }
-
     public async Task<(int Total, int Achievements)> GetUnreadCountsForUser(long userId)
     {
         // A conditional count in one GROUP BY: no subquery inside the aggregate, so this is as
@@ -203,42 +198,6 @@ public class NotificationService(
         await PersistNotifications([notification]);
 
         return notification;
-    }
-
-    public async Task<Notification> CreateCommentNotification(
-        long recipientUserId,
-        long printId,
-        string? printTitle,
-        long commentId,
-        long commenterUserId,
-        string commenterDisplayName,
-        bool isRecipientPrintOwner)
-    {
-        string title;
-        string message;
-
-        if (isRecipientPrintOwner)
-        {
-            title = "New comment on your print";
-            message = $"{commenterDisplayName} commented on \"{printTitle}\"";
-        }
-        else
-        {
-            title = "New reply on a print you commented on";
-            message = $"{commenterDisplayName} also commented on \"{printTitle}\"";
-        }
-
-        var actionUrl = $"/prints/{printId}#comment-{commentId}";
-
-        return await CreateNotification(
-            recipientUserId,
-            NotificationType.Comment,
-            title,
-            message,
-            actionUrl,
-            printId,
-            commentId,
-            commenterUserId);
     }
 
     public async Task CreateCommentNotifications(

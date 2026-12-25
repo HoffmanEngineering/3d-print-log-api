@@ -426,7 +426,7 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
             Assert.Equal(standaloneMg + printMg, await SuccessMaterialMgAsync(sp, user));
         }
 
-        // REST: the anonymous total, the print list, stats, the CSV export.
+        // REST: the anonymous total, the print list, the CSV export.
         var range = $"fromDate={Uri.EscapeDataString(window.FromDate!.Value.ToString("o"))}&toDate={Uri.EscapeDataString(window.ToDate!.Value.ToString("o"))}";
         var total = await RestJsonAsync(user, $"/api/Users/{user.Id}/total-filament-usage?{range}");
         Assert.Equal(everythingMg.ToString(CultureInfo.InvariantCulture), total.GetProperty("stat").GetString());
@@ -440,15 +440,6 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
             Assert.Equal(totalById[id], i.GetProperty("totalFilamentWeightMg").GetInt64());
             Assert.Equal(actualById[id], i.GetProperty("sumActualFilamentWeightMg").GetInt64());
             Assert.Equal(estimatedById[id], i.GetProperty("sumEstimatedFilamentWeightMg").GetInt64());
-        });
-
-        var stats = await RestJsonAsync(user, $"/api/Prints/stats?{range}");
-        Assert.Equal(3, stats.GetArrayLength());
-        Assert.All(stats.EnumerateArray(), s =>
-        {
-            var id = s.GetProperty("id").GetInt64();
-            Assert.Equal(actualById[id], s.GetProperty("filamentUsageMg").GetInt64());
-            Assert.Equal(estimatedById[id], s.GetProperty("estimatedFilamentUsageMg").GetInt64());
         });
 
         var idByTitle = new Dictionary<string, long> { ["Standalone"] = standaloneId, ["In a project"] = inProjectId, ["Failed"] = failedId };
@@ -558,9 +549,6 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
         var listed = (await RestJsonAsync(user, $"/api/Prints/summary?userId={user.Id}")).GetProperty("items").EnumerateArray().Single();
         Assert.Equal(2000, listed.GetProperty("totalFilamentWeightMg").GetInt64());
         Assert.Equal(2000, listed.GetProperty("sumActualFilamentWeightMg").GetInt64());
-
-        var stat = (await RestJsonAsync(user, $"/api/Prints/stats?{range}")).EnumerateArray().Single();
-        Assert.Equal(2000, stat.GetProperty("filamentUsageMg").GetInt64());
 
         var projectDetail = await RestJsonAsync(user, $"/api/Projects/{projectId}");
         Assert.Equal(2000, projectDetail.GetProperty("totalFilamentWeightMg").GetInt64());

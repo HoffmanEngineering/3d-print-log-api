@@ -466,11 +466,6 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Startup>
             return Task.CompletedTask;
         }
 
-        public Task<string> GetManagementApiBearerToken()
-        {
-            return Task.FromResult("test-token");
-        }
-
         public Task<string?> GetUserEmail(string oauthUserId, System.Threading.CancellationToken ct)
         {
             if (ThrowCancelledOnGetUserEmail)

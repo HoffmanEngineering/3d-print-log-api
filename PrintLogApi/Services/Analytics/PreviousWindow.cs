@@ -8,8 +8,8 @@ namespace PrintLogApi.Services.Analytics;
 /// once because five services need the same rule, and a delta computed against a slightly
 /// different window is worse than no delta at all.
 ///
-/// This deliberately does NOT reuse TimeBucketer.PreviousWindow, which subtracts a UTC span
-/// and is therefore off by an hour whenever the range crosses a DST transition.
+/// This deliberately does NOT subtract the range's UTC span, which would be off by an
+/// hour whenever the range crosses a DST transition.
 /// </summary>
 public static class PreviousWindow
 {

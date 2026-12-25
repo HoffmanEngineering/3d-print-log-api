@@ -561,19 +561,6 @@ public sealed class PrintService(
             pagingRequest.PageSize);
     }
 
-    public async Task<List<PrintStatistic>> GetPrintStatisticsForUser(long userId, DateTimeOffset fromDate, DateTimeOffset toDate)
-    {
-        return await context.Prints
-                        .Where(p => p.CreatedById == userId)
-                        .Where(p => p.StartDate >= fromDate && p.StartDate <= toDate)
-                        .OrderByDescending(p => p.StartDate)
-                        .ThenByDescending(p => p.CreatedDate)
-                        .ThenByDescending(p => p.Id)
-                        .ProjectTo<PrintStatistic>(mapper.ConfigurationProvider)
-                        .AsNoTracking()
-                        .ToListAsync();
-    }
-
     public async Task WritePrintReportAsCsvForUser(long userId, Stream destination, CancellationToken cancellationToken = default)
     {
         var prints = context.Prints

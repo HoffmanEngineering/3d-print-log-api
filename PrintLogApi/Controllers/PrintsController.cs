@@ -197,27 +197,6 @@ public class PrintsController(
     };
 
 
-    /// <summary>
-    /// Get Print Statistics for the current user.
-    /// </summary>
-    /// <returns></returns>
-    [HttpGet("stats")]
-    [ResponseCache(Duration = 30, Location = ResponseCacheLocation.Client, NoStore = false)]
-    public async Task<ActionResult<List<PrintStatistic>>> GetPrintStats([FromQuery] DateTimeOffset fromDate, [FromQuery] DateTimeOffset toDate)
-    {
-
-        var userId = User.GetUserId();
-
-        if (!userId.HasValue)
-        {
-            return Unauthorized();
-        }
-
-        var printStats = await printService.GetPrintStatisticsForUser(userId.Value, fromDate, toDate);
-
-        return printStats;
-    }
-
 
 
     /// <summary>
@@ -2014,11 +1993,6 @@ public class PrintsController(
 
         return authorizationResult.Succeeded;
 
-    }
-
-    private bool PrintExists(long id)
-    {
-        return context.Prints.Any(e => e.Id == id);
     }
 
     /// <summary>

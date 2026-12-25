@@ -26,11 +26,4 @@ public class EmailPreferenceTests
     [InlineData("0")]
     [InlineData("garbage")]
     public void Parse_Unrecognized(string value) => Assert.Equal(EmailPreferenceValue.Unrecognized, EmailPreference.Parse(value));
-
-    [Theory]
-    [InlineData(null, true)]
-    [InlineData("true", true)]
-    [InlineData("false", false)]
-    [InlineData("1", false)]
-    public void IsEnabled_OnlyForEnabled(string? value, bool expected) => Assert.Equal(expected, EmailPreference.IsEnabled(value));
 }

@@ -27,8 +27,6 @@ public class PrinterProfile : Profile
             .ForMember(dest => dest.PrinterId, opt => opt.MapFrom(src => src));
 
         CreateMap<Printer, PrinterSummary>();
-        CreateMap<Printer, PrinterFeedSummary>();
-        CreateMap<Printer, PrinterSummaryWithFilamentDto>();
         CreateMap<Printer, PrinterSummaryWithoutCategory>();
         CreateMap<Printer, PrinterDetailDto>()
             .ForMember(dest => dest.LoadedFilaments, opt => opt.MapFrom(OwnedLoadedRows));

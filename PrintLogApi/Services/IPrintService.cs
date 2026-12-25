@@ -84,7 +84,6 @@ public interface IPrintService
     /// null when the print does not exist.
     /// </summary>
     Task<PrintEditors?> GetPrintEditors(long id);
-    Task<List<PrintStatistic>> GetPrintStatisticsForUser(long userId, DateTimeOffset fromDate, DateTimeOffset toDate);
     /// <summary>
     /// The statuses and projectIds collections replace the former scalar filters; the caller
     /// folds any legacy scalar parameters into them so there is a single code path here.
