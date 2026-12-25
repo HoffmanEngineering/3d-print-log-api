@@ -4,7 +4,11 @@ namespace PrintLogApi.Services;
 
 public interface ISubscriptionService
 {
-    Task<SubscriptionDto> GetSubscriptionForUser(long userId);
+    /// <param name="includeStorage">
+    /// False leaves out <see cref="SubscriptionDto.UsedFileStorageBytes"/>, which adds up the size
+    /// of every file and image the user has.
+    /// </param>
+    Task<SubscriptionDto> GetSubscriptionForUser(long userId, bool includeStorage = true);
     Task<string> CreateCheckoutSession(long userId, string? planId, string successUrl, string cancelUrl);
     Task<string> CreateCustomerPortalSession(long userId, string returnUrl);
     Task HandleStripeWebhook(string json, string signature);
