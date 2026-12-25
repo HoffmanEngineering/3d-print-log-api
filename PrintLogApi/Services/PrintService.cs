@@ -656,6 +656,13 @@ public sealed class PrintService(
         return print;
     }
 
+    public Task<Print?> GetPrintForAccessCheck(long id) =>
+        context.Prints
+            .AsNoTracking()
+            .Include(p => p.Printer)
+            .Where(p => p.Id == id)
+            .FirstOrDefaultAsync();
+
     public Task<PrintEditors?> GetPrintEditors(long id) =>
         context.Prints
             .AsNoTracking()
@@ -2256,9 +2263,7 @@ public sealed class PrintService(
 
     public async Task SetDefaultImage(long printId, int newDefaultImageId)
     {
-        var print = await GetPrintById(printId);
-
-        if (print == null)
+        if (!await context.Prints.AnyAsync(p => p.Id == printId))
         {
             throw new ArgumentNullException(nameof(printId));
         }
