@@ -118,8 +118,8 @@ public class SyncController(
     }
 
     /// <summary>
-    /// Tags are weak (<c>W/</c>): response compression serves the same body as identity, gzip
-    /// and brotli under one tag, and a strong tag promises byte-identical representations.
+    /// Tags are weak (<c>W/</c>): response compression serves the same body as identity, gzip,
+    /// brotli and zstd under one tag, and a strong tag promises byte-identical representations.
     /// <c>If-None-Match</c> uses weak comparison anyway, so 304s are unaffected.
     /// </summary>
     private static EntityTagHeaderValue WeakTag(string opaque) => new($"\"{opaque}\"", isWeak: true);

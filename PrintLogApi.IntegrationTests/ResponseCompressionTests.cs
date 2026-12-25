@@ -11,8 +11,8 @@ namespace PrintLogApi.IntegrationTests;
 /// Covers the response compression added for issue #66.
 ///
 /// The behavioural assertions all go through a real JSON endpoint rather than inspecting
-/// options, because the thing worth pinning is what a client receives — that brotli wins the
-/// negotiation, that gzip is still available to a client that cannot do brotli, that a client
+/// options, because the thing worth pinning is what a client receives — that zstd wins the
+/// negotiation, that brotli and gzip are still there for a client that cannot do zstd, that a client
 /// asking for neither still gets a readable body, and that the compressed bytes decode back to
 /// exactly the uncompressed response. Middleware ordering is easy to get wrong in a way that
 /// only shows up as one of those four failing.
@@ -47,12 +47,24 @@ public class ResponseCompressionTests : IClassFixture<CustomWebApplicationFactor
     }
 
     [Fact]
+    public async Task JsonResponse_WhenClientAcceptsZstandard_IsCompressedWithZstandard()
+    {
+        // What current browsers send, in the order they send it.
+        var response = await _httpClient.SendAsync(
+            Request("gzip", "deflate", "br", "zstd"), TestContext.Current.CancellationToken);
+
+        response.EnsureSuccessStatusCode();
+        // Zstandard is registered first precisely so it wins this negotiation.
+        Assert.Equal("zstd", Assert.Single(response.Content.Headers.ContentEncoding));
+    }
+
+    [Fact]
     public async Task JsonResponse_WhenClientAcceptsBrotliAndGzip_IsCompressedWithBrotli()
     {
         var response = await _httpClient.SendAsync(Request("br", "gzip"), TestContext.Current.CancellationToken);
 
         response.EnsureSuccessStatusCode();
-        // Brotli is registered first precisely so it wins this negotiation.
+        // Brotli is registered ahead of gzip precisely so it wins this negotiation.
         Assert.Equal("br", Assert.Single(response.Content.Headers.ContentEncoding));
     }
 
@@ -89,6 +101,7 @@ public class ResponseCompressionTests : IClassFixture<CustomWebApplicationFactor
     }
 
     [Theory]
+    [InlineData("zstd")]
     [InlineData("br")]
     [InlineData("gzip")]
     public async Task CompressedResponse_DecodesToTheUncompressedBody(string encoding)
@@ -102,9 +115,12 @@ public class ResponseCompressionTests : IClassFixture<CustomWebApplicationFactor
         Assert.Equal(encoding, Assert.Single(compressed.Content.Headers.ContentEncoding));
 
         await using var raw = await compressed.Content.ReadAsStreamAsync(TestContext.Current.CancellationToken);
-        await using Stream decoder = encoding == "br"
-            ? new BrotliStream(raw, CompressionMode.Decompress)
-            : new GZipStream(raw, CompressionMode.Decompress);
+        await using Stream decoder = encoding switch
+        {
+            "zstd" => new ZstandardStream(raw, CompressionMode.Decompress),
+            "br" => new BrotliStream(raw, CompressionMode.Decompress),
+            _ => new GZipStream(raw, CompressionMode.Decompress),
+        };
         using var reader = new StreamReader(decoder);
 
         Assert.Equal(expected, await reader.ReadToEndAsync(TestContext.Current.CancellationToken));
@@ -137,8 +153,9 @@ public class ResponseCompressionTests : IClassFixture<CustomWebApplicationFactor
     }
 
     [Fact]
-    public void Compression_UsesFastestOnBothProviders()
+    public void Compression_UsesTheFastLevelOnEveryProvider()
     {
+        var zstandard = _factory.Services.GetRequiredService<IOptions<ZstandardCompressionProviderOptions>>().Value;
         var brotli = _factory.Services.GetRequiredService<IOptions<BrotliCompressionProviderOptions>>().Value;
         var gzip = _factory.Services.GetRequiredService<IOptions<GzipCompressionProviderOptions>>().Value;
 
@@ -146,6 +163,7 @@ public class ResponseCompressionTests : IClassFixture<CustomWebApplicationFactor
         // 600x the CPU of Fastest for three percentage points of size, and gzip is the codec an
         // attacker names when they want the expensive path — see the measurements in
         // Startup.ConfigureResponseCompression before raising either.
+        Assert.Equal(1, zstandard.CompressionOptions.Quality);
         Assert.Equal(CompressionLevel.Fastest, brotli.Level);
         Assert.Equal(CompressionLevel.Fastest, gzip.Level);
     }

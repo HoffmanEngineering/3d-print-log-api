@@ -524,8 +524,11 @@ public class Startup
         });
     }
 
+    /// <summary>See <see cref="ConfigureResponseCompression"/> for the measurements behind it.</summary>
+    internal const int ZstandardQuality = 1;
+
     /// <summary>
-    /// Brotli-first response compression for the JSON the browser and mobile clients read.
+    /// Zstandard-first response compression for the JSON the browser and mobile clients read.
     ///
     /// ENABLED OVER HTTPS, WHICH IS NOT THE FRAMEWORK DEFAULT. <c>EnableForHttps</c> defaults to
     /// false because compressing a TLS response leaks plaintext length, which is the lever BREACH
@@ -562,7 +565,22 @@ public class Startup
     /// for a higher brotli level buys nothing — and SmallestSize costs 600x the CPU for three
     /// percentage points, which on a request thread is a self-inflicted outage.
     ///
-    /// Both providers are therefore on Fastest, including gzip, where the tempting choice is
+    /// Zstandard (.NET 11) was measured later, as bytes on the wire from the running API with
+    /// unique titles and notes in every row. The table above compressed one buffer in one call;
+    /// the serializer hands the middleware a response in many small writes, and brotli at
+    /// quality 1 gets far less out of those on a large body:
+    ///
+    ///                          raw      zstd q1    brotli Fastest    gzip Fastest
+    ///     one print           4,227      1,445             1,539           1,780
+    ///     summary, 50 rows  148,334      6,158            48,158          12,437
+    ///     summary, 250 rows 745,977     25,978           243,549          56,422
+    ///
+    /// Serving a cached 50-row summary also took about a quarter less CPU with zstd than with
+    /// brotli. On single buffers, zstd quality 3 (the default) cost about a third more time than
+    /// quality 1 and quality 5 about 4x, for sizes within 7% either way, so quality 1 is set
+    /// explicitly.
+    ///
+    /// Every provider is therefore on its fast setting, including gzip, where the tempting choice is
     /// Optimal: it sends 35% fewer bytes for 0.2 ms more. That trade was taken and then
     /// reversed, because the two populations it applies to are not the same. Gzip is only
     /// reached by clients that do not offer brotli — a shrinking set of real users — but it is
@@ -576,7 +594,8 @@ public class Startup
     /// large body. 250 rows can still be a large body, and an attacker still picks the codec, so
     /// it remains the reason not to spend extra CPU per byte here.
     ///
-    /// Brotli is registered first so it wins when a client offers both at equal quality.
+    /// Registration order decides between encodings a client offers at equal quality: Zstandard,
+    /// then Brotli, then gzip. Clients that never ask for zstd are served as before.
     ///
     /// MIME types are the framework defaults (which already include application/json) plus
     /// application/problem+json, the content type of every validation and error response MVC
@@ -589,11 +608,14 @@ public class Startup
         services.AddResponseCompression(options =>
         {
             options.EnableForHttps = true;
+            options.Providers.Add<ZstandardCompressionProvider>();
             options.Providers.Add<BrotliCompressionProvider>();
             options.Providers.Add<GzipCompressionProvider>();
             options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["application/problem+json"]);
         });
 
+        services.Configure<ZstandardCompressionProviderOptions>(o =>
+            o.CompressionOptions = new ZstandardCompressionOptions { Quality = ZstandardQuality });
         services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
         services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
     }
