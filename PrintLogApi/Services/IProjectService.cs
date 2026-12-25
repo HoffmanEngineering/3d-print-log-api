@@ -36,6 +36,14 @@ public interface IProjectService
         CancellationToken ct);
 
     Task<PagedList<ProjectSummaryDto>> GetProjectSummariesAsync(int pageNumber, int pageSize, long userId, string? search = null, Project.ProjectStatus? status = null, string sortBy = "updatedDate");
+
+    /// <summary>
+    /// The same projects in the same order as <see cref="GetProjectSummariesAsync"/>, by name only:
+    /// it reads none of their prints, which the summaries' totals are worked out from.
+    /// </summary>
+    Task<PagedList<ProjectLookupDto>> GetProjectLookupAsync(
+        PagedRequest paging, long userId, string? search, Project.ProjectStatus? status, string sortBy, CancellationToken cancellationToken);
+
     Task<Project?> GetProjectByIdAsync(Guid id);
 
     /// <summary>
