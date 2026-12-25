@@ -190,6 +190,59 @@ public class PrintsController(
             cancellationToken: HttpContext.RequestAborted);
     }
 
+    /// <summary>
+    /// List a project's prints, newest start date first.
+    /// </summary>
+    /// <remarks>
+    /// The same page as `GET /api/Prints/summary` with the project owner's `userId` and
+    /// `filterByProjectId`, for a caller that knows only the project's id. The owner gets every
+    /// print in the project; anyone else gets the public ones, and needs no credentials.
+    /// </remarks>
+    /// <param name="projectId">The project's id.</param>
+    /// <param name="pagingRequest">The paging request.</param>
+    /// <response code="200">The project's prints that the caller may see.</response>
+    /// <response code="403">Returned if the project is private and the caller is not its owner.</response>
+    /// <response code="404">Returned if no project has this id.</response>
+    [HttpGet("/api/Projects/{projectId:guid}/prints")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PagedList<PrintSummaryDTO>>> GetProjectPrints(
+        Guid projectId, [FromQuery] PagedRequest pagingRequest)
+    {
+        var project = await context.Projects
+            .Where(p => p.Id == projectId)
+            .Select(p => new { p.CreatedById, p.ViewStatus })
+            .SingleOrDefaultAsync(HttpContext.RequestAborted);
+        if (project == null)
+        {
+            return NotFound();
+        }
+
+        // The project page's own rule (ProjectsController.GetProjectById).
+        if (!Project.IsViewableByNonOwner(project.ViewStatus) && project.CreatedById != User.GetUserId())
+        {
+            return Forbid();
+        }
+
+        // Through the summary action, so which prints a visitor sees, what is cached and under
+        // which key stay decided in one place. The two requests share cache entries.
+        return await GetPrintSummary(
+            pagingRequest,
+            searchText: null,
+            filterByPrinterIds: [],
+            new SortRequest<PrintSummarySortColumn>
+            {
+                SortColumn = PrintSummarySortColumn.StartDate,
+                SortDirection = SortDirection.Desc,
+            },
+            filterByFilamentIds: [],
+            filterByStatus: null,
+            userId: project.CreatedById,
+            filterByProjectId: projectId);
+    }
+
     private static readonly HybridCacheEntryOptions SummaryCacheOptions = new()
     {
         Expiration = TimeSpan.FromMinutes(15),
