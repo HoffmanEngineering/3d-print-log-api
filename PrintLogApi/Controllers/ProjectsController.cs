@@ -140,7 +140,7 @@ public class ProjectsController(
         if (id != dto.Id)
             return BadRequest("ID in route does not match body.");
 
-        var existing = await projectService.GetProjectByIdAsync(id);
+        var existing = await projectService.GetProjectForAccessCheckAsync(id);
         if (existing == null)
             return NotFound();
 
@@ -174,7 +174,7 @@ public class ProjectsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteProject(Guid id, [FromQuery] bool deletePrints = false)
     {
-        var existing = await projectService.GetProjectByIdAsync(id);
+        var existing = await projectService.GetProjectForAccessCheckAsync(id);
         if (existing == null)
             return NotFound();
 
@@ -290,7 +290,7 @@ public class ProjectsController(
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
 
-        var project = await projectService.GetProjectByIdAsync(id);
+        var project = await projectService.GetProjectForAccessCheckAsync(id);
         if (project == null) return NotFound();
         if (project.CreatedById != userId.Value) return Forbid();
 
@@ -339,7 +339,7 @@ public class ProjectsController(
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
 
-        var project = await projectService.GetProjectByIdAsync(id);
+        var project = await projectService.GetProjectForAccessCheckAsync(id);
         if (project == null) return NotFound();
         if (project.CreatedById != userId.Value) return Forbid();
 
@@ -363,7 +363,7 @@ public class ProjectsController(
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
 
-        var project = await projectService.GetProjectByIdAsync(id);
+        var project = await projectService.GetProjectForAccessCheckAsync(id);
         if (project == null) return NotFound();
         if (project.CreatedById != userId.Value) return Forbid();
 
@@ -383,7 +383,7 @@ public class ProjectsController(
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
 
-        var project = await projectService.GetProjectByIdAsync(id);
+        var project = await projectService.GetProjectForAccessCheckAsync(id);
         if (project == null) return NotFound();
         if (project.CreatedById != userId.Value) return Forbid();
 

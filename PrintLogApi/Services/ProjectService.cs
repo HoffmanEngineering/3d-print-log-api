@@ -400,15 +400,20 @@ public class ProjectService(
 
     public async Task<Project?> GetProjectByIdAsync(Guid id)
     {
+        // Split: in one query the images and the prints' usage rows multiply, so 10 images and 200
+        // usage rows came back as 2,000 rows, each repeating the project and the whole print.
         return await context.Projects
             .Include(p => p.Images!)
-                .ThenInclude(i => i.File)
             .Include(p => p.Prints!)
                 .ThenInclude(pr => pr.FilamentUsage!)
                     .ThenInclude(pf => pf.Filament)
+            .AsSplitQuery()
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == id);
     }
+
+    public Task<Project?> GetProjectForAccessCheckAsync(Guid id) =>
+        context.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
 
     public async Task<List<Guid>> GetPublicProjectIdsAsync(CancellationToken cancellationToken = default)
     {
