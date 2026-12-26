@@ -19,5 +19,7 @@ public class SubscriptionDto
     public int MaxImagesPerPrint { get; set; }
     public int MaxFilesPerPrint { get; set; }
     public long MaxFileStorageBytes { get; set; }
-    public long UsedFileStorageBytes { get; set; }
+
+    /// <summary>Null only when the caller asked to leave it out (`includeStorage=false`).</summary>
+    public long? UsedFileStorageBytes { get; set; }
 }

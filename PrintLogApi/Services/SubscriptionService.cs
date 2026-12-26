@@ -44,7 +44,7 @@ public class SubscriptionService : ISubscriptionService
         _planLimits = planLimits;
     }
 
-    public async Task<SubscriptionDto> GetSubscriptionForUser(long userId)
+    public async Task<SubscriptionDto> GetSubscriptionForUser(long userId, bool includeStorage = true)
     {
         var subscription = await _context.Subscriptions
             .Where(s => s.UserId == userId)
@@ -80,7 +80,10 @@ public class SubscriptionService : ISubscriptionService
         dto.MaxFileStorageBytes = limits.MaxFileStorageBytes;
         // Reported usage and enforced usage read the same calculator. Reporting a smaller
         // figure than enforcement uses shows the user headroom they do not have.
-        dto.UsedFileStorageBytes = await _quota.GetUsedBytesAsync(await _quota.WorkspaceOfAsync(null, userId));
+        if (includeStorage)
+        {
+            dto.UsedFileStorageBytes = await _quota.GetUsedBytesAsync(await _quota.WorkspaceOfAsync(null, userId));
+        }
 
         return dto;
     }
