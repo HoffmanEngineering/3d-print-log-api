@@ -176,14 +176,6 @@ public class PrintersController(
     public async Task<ActionResult<PrinterDetailDto>> GetPrinter(long id)
     {
         var printer = await context.Printers
-            .Include(p => p.LoadedFilaments!)
-                .ThenInclude(pf => pf.Filament)
-                    .ThenInclude(f => f.FilamentAdjustments)
-            .Include(p => p.LoadedFilaments!)
-                .ThenInclude(pf => pf.Filament)
-                    .ThenInclude(f => f.PrintFilaments!)
-                        .ThenInclude(u => u.Print)
-                            .ThenInclude(pr => pr.Printer)
             .Include(p => p.Category!)
                 .ThenInclude(type => type.MaterialCategory)
             .Where(p => p.Id == id)
@@ -207,6 +199,8 @@ public class PrintersController(
         }
 
         var dto = mapper.Map<PrinterDetailDto>(printer);
+        // Not loaded above, so the map leaves them empty. PUT and POST still map theirs in memory.
+        dto.LoadedFilaments = await LoadedFilamentsAsync(id);
 
         // Hydration is explicit rather than a member mapping: SAS signing is async and
         // cannot run inside ProjectTo. Without this call Images is always null and the edit
@@ -473,15 +467,8 @@ public class PrintersController(
     public async Task<ActionResult<List<PrinterFilamentSummaryDto>>> GetLoadedFilament(long id)
     {
         var printer = await context.Printers
-            .Include(p => p.LoadedFilaments!)
-                .ThenInclude(pf => pf.Filament)
-                    .ThenInclude(f => f.FilamentAdjustments)
-            .Include(p => p.LoadedFilaments!)
-                .ThenInclude(pf => pf.Filament)
-                    .ThenInclude(f => f.PrintFilaments!)
-                        .ThenInclude(u => u.Print)
-                            .ThenInclude(pr => pr.Printer)
             .Where(p => p.Id == id)
+            .AsNoTracking()
             .SingleOrDefaultAsync();
 
         if (printer == null)
@@ -500,10 +487,22 @@ public class PrintersController(
             return Forbid();
         }
 
-        return mapper.Map<List<PrinterFilamentSummaryDto>>(printer.LoadedFilaments!
-            .Where(SpoolOwnership.Counts)
-            .OrderBy(pf => pf.Slot == null).ThenBy(pf => pf.Slot).ThenBy(pf => pf.LoadedDateTime));
+        return await LoadedFilamentsAsync(id);
     }
+
+    /// <summary>
+    /// The printer's loaded spools in slot order, leaving out any spool its owner does not own.
+    /// Projected, so SQL works out what is left on each spool: a spool's adjustments and the
+    /// prints that used it are added up there and never loaded, however many it has.
+    /// </summary>
+    private Task<List<PrinterFilamentSummaryDto>> LoadedFilamentsAsync(long printerId) =>
+        context.PrinterFilament
+            .AsNoTracking()
+            .Where(pf => pf.PrinterId == printerId)
+            .Where(SpoolOwnership.LoadedRowCounts)
+            .OrderBy(pf => pf.Slot == null).ThenBy(pf => pf.Slot).ThenBy(pf => pf.LoadedDateTime)
+            .ProjectTo<PrinterFilamentSummaryDto>(mapper.ConfigurationProvider)
+            .ToListAsync(HttpContext.RequestAborted);
 
     /// <summary>
     /// Load a spool into one of a printer's slots.
