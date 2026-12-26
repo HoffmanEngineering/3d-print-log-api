@@ -37,13 +37,13 @@ public class SubscriptionController(
     /// </summary>
     [DeviceAccess]
     [HttpGet("me")]
-    public async Task<ActionResult<SubscriptionDto>> GetCurrentUserSubscription()
+    public async Task<ActionResult<SubscriptionDto>> GetCurrentUserSubscription([FromQuery] bool includeStorage = true)
     {
         var userId = User.GetUserId();
         if (!userId.HasValue)
             return Unauthorized();
 
-        var subscription = await subscriptionService.GetSubscriptionForUser(userId.Value);
+        var subscription = await subscriptionService.GetSubscriptionForUser(userId.Value, includeStorage);
         return Ok(subscription);
     }
 

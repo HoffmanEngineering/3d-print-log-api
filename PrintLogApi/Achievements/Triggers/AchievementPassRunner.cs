@@ -17,6 +17,7 @@ public interface IAchievementPassRunner
 public sealed class AchievementPassRunner(
     IServiceScopeFactory scopes,
     AchievementTriggerTracker tracker,
+    MyAchievementsCache myAchievements,
     TelemetryClient telemetry,
     ILogger<AchievementPassRunner> logger) : IAchievementPassRunner
 {
@@ -47,6 +48,12 @@ public sealed class AchievementPassRunner(
             catch (Exception ex)
             {
                 Fail(ex, userId);
+            }
+            finally
+            {
+                // After the pass, so nobody caches an answer that misses its grants. After a failed
+                // one too: progress moved even if the grant did not, and the next read repairs it.
+                myAchievements.Invalidate(userId);
             }
         }
     }

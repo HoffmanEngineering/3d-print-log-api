@@ -619,24 +619,10 @@ public sealed class PrintService(
         var totalCount = await printQuery.CountAsync();
 
         // **Now load the full data for just these IDs with explicit includes**
-        var prints = await context.Prints
-            .Where(p => printIds.Contains(p.Id))
-            .Include(p => p.Printer)
-                .ThenInclude(pr => pr.Category!)
-                    .ThenInclude(c => c.MaterialCategory)
-            .Include(p => p.FilamentUsage!)
-                .ThenInclude(pf => pf.Filament!)
-                    .ThenInclude(f => f.MaterialCategory)
-            .Include(p => p.Images)
-            .Include(p => p.Project)
-            .AsNoTracking()
-            .AsSplitQuery()  // Now we CAN use split query!
-            .ToListAsync();
+        var rows = await LoadSummaryRowsAsync(printIds);
 
         // **Project to DTO in-memory (more efficient than complex DB projection)**
-        var dtos = prints
-            .Select(p => mapper.Map<PrintSummaryDTO>(p))
-            .ToList();
+        var dtos = rows.Select(ToSummary).ToList();
 
         // What a visitor who is not the creator may see (PrintVisitorRedaction): no external pair
         // (it embeds a connector's instance id), none of the owner's spool data, and no project
@@ -646,7 +632,7 @@ public sealed class PrintService(
         // cached page is shared and read-only. The cache key includes the caller, so each
         // caller's page is its own: the owner's full page and a visitor's redacted one never
         // share an entry.
-        var projectById = prints.Where(p => p.Project != null).ToDictionary(p => p.Id, p => p.Project!);
+        var projectById = rows.Select(r => r.Print).Where(p => p.Project != null).ToDictionary(p => p.Id, p => p.Project!);
         if (ownView)
         {
             foreach (var dto in dtos)
@@ -784,6 +770,13 @@ public sealed class PrintService(
 
         return print;
     }
+
+    public Task<Print?> GetPrintForAccessCheck(long id) =>
+        context.Prints
+            .AsNoTracking()
+            .Include(p => p.Printer)
+            .Where(p => p.Id == id)
+            .FirstOrDefaultAsync();
 
     public Task<PrintEditors?> GetPrintEditors(long id) =>
         context.Prints
@@ -2429,9 +2422,7 @@ public sealed class PrintService(
 
     public async Task SetDefaultImage(long printId, int newDefaultImageId)
     {
-        var print = await GetPrintById(printId);
-
-        if (print == null)
+        if (!await context.Prints.AnyAsync(p => p.Id == printId))
         {
             throw new ArgumentNullException(nameof(printId));
         }
@@ -2861,14 +2852,21 @@ public sealed class PrintService(
         // per project, exactly as the project pages total them.
         // The resin in mL (#294) rides along: each row by FilamentProfile.UsageRowMl, as the
         // project pages total it.
-        var projectFilamentTotals = await context.PrintFilament
+        //
+        // The rows are summed here, not with a SQL GROUP BY: a resolved row reads its spool
+        // through a navigation, and grouping over that made EF write each SUM as a subquery
+        // that runs again for every group.
+        var projectUsageRows = await context.PrintFilament
             .Where(pf => pf.Print.Printer.WorkspaceId == workspaceId && pf.Print.ProjectId != null)
             .Select(ExpressionSplice.With((PrintFilament pf, double mg, double ml) => new { pf.Print.ProjectId, Mg = (long)Math.Round(mg), Ml = ml },
                 FilamentProfile.UsageRowMg, FilamentProfile.UsageRowMl))
-            .GroupBy(x => x.ProjectId)
-            .Select(g => new { ProjectId = g.Key, Mg = g.Sum(x => x.Mg), Ml = g.Sum(x => x.Ml) })
             .AsNoTracking()
             .ToListAsync(ct);
+
+        var projectFilamentTotals = projectUsageRows
+            .GroupBy(x => x.ProjectId)
+            .Select(g => new { ProjectId = g.Key, Mg = g.Sum(x => x.Mg), Ml = g.Sum(x => x.Ml) })
+            .ToList();
 
         var projectFilamentLookup = projectFilamentTotals
             // Non-null by the Where; the row is still needed for the value selector.
@@ -2925,21 +2923,24 @@ public sealed class PrintService(
         // materialized above, and IX_PrintFilament_PrintId includes every measure, so seeking
         // on them covers the usage rows. Since #229 each row also joins its spool for density
         // and diameter, so a row recorded only as a length or volume counts.
-        var standalonePrintIds = standalonePrintList.Select(p => p.Id).ToList();
-
+        //
+        // Only the material sort reads these totals, so no other sort loads them. The rows are
+        // summed here for the same reason as the project totals above: as a SQL GROUP BY this was
+        // one subquery per print, each parsing the whole id list again, which took seconds for a
+        // user with thousands of prints.
         var standaloneFilamentLookup = new Dictionary<long, long>();
-        if (standalonePrintIds.Count > 0)
+        if (query.SortColumn == PrintSummarySortColumn.FilamentUsage && standalonePrintList.Count > 0)
         {
-            var standaloneFilamentTotals = await context.PrintFilament
+            var standalonePrintIds = standalonePrintList.Select(p => p.Id).ToList();
+            var standaloneUsageRows = await context.PrintFilament
                 .Where(pf => standalonePrintIds.Contains(pf.PrintId))
                 .Select(ExpressionSplice.With((PrintFilament pf, double mg) => new { pf.PrintId, Mg = (long)Math.Round(mg) }, FilamentProfile.UsageRowMg))
-                .GroupBy(x => x.PrintId)
-                .Select(g => new { PrintId = g.Key, Mg = g.Sum(x => x.Mg) })
                 .AsNoTracking()
                 .ToListAsync(ct);
 
-            standaloneFilamentLookup = standaloneFilamentTotals
-                .ToDictionary(x => x.PrintId, x => x.Mg);
+            standaloneFilamentLookup = standaloneUsageRows
+                .GroupBy(x => x.PrintId)
+                .ToDictionary(g => g.Key, g => g.Sum(x => x.Mg));
         }
 
         var standaloneSortKeys = standalonePrintList.Select(p => new FeedSortItem
@@ -3219,22 +3220,11 @@ public sealed class PrintService(
         }
 
         var pageStandalonePrints = pagePrintIds.Count > 0
-            ? await context.Prints
-                .Where(p => pagePrintIds.Contains(p.Id))
-                .Include(p => p.Printer)
-                    .ThenInclude(pr => pr.Category!)
-                        .ThenInclude(c => c.MaterialCategory)
-                .Include(p => p.FilamentUsage!)
-                    .ThenInclude(pf => pf.Filament!)
-                        .ThenInclude(f => f.MaterialCategory)
-                .Include(p => p.Images)
-                .AsNoTracking()
-                .AsSplitQuery()
-                .ToListAsync()
-            : new List<Print>();
+            ? await LoadSummaryRowsAsync(pagePrintIds)
+            : [];
 
         // ── Phase 6: Build DTOs in page-key order ─────────────────────────────────
-        var printLookup = pageStandalonePrints.ToDictionary(p => p.Id);
+        var printLookup = pageStandalonePrints.ToDictionary(r => r.Print.Id);
 
         var pagedItems = pagedKeys.Select(key =>
         {
@@ -3273,20 +3263,71 @@ public sealed class PrintService(
             }
             else
             {
-                if (key.PrintId is not { } printId || !printLookup.TryGetValue(printId, out var p))
+                if (key.PrintId is not { } printId || !printLookup.TryGetValue(printId, out var row))
                     return null;
+                var p = row.Print;
                 var sortDate = p.StartDate ?? new DateTimeOffset(DateTime.SpecifyKind(p.CreatedDate, DateTimeKind.Utc));
                 return new GroupedFeedItemDto
                 {
                     Type = "print",
                     SortDate = sortDate,
-                    Print = mapper.Map<PrintSummaryDTO>(p)
+                    Print = ToSummary(row)
                 };
             }
         }).Where(item => item != null).Select(item => item!).ToList();
 
         return new PagedList<GroupedFeedItemDto>(pagedItems, total, pageNumber, pageSize);
     }
+
+    /// <summary>A print as the lists show it: the columns <see cref="PrintSummaryDTO"/> maps, and no others.</summary>
+    private sealed record SummaryRow(Print Print, int CommentCount);
+
+    /// <summary>
+    /// Loads prints for a list. The columns are named so that the ones a list never shows stay in
+    /// the database, above all the notes, which have no length limit. A column the summary starts
+    /// to use must be added here: <c>PrintListRowsTests</c> compares a list row with the mapping of
+    /// the whole print.
+    /// </summary>
+    private Task<List<SummaryRow>> LoadSummaryRowsAsync(IReadOnlyCollection<long> printIds) =>
+        context.Prints
+            .Where(p => printIds.Contains(p.Id))
+            .Include(p => p.Printer)
+                .ThenInclude(pr => pr.Category!)
+                    .ThenInclude(c => c.MaterialCategory)
+            .Include(p => p.FilamentUsage!)
+                .ThenInclude(pf => pf.Filament!)
+                    .ThenInclude(f => f.MaterialCategory)
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Select(p => new SummaryRow(
+                new Print
+                {
+                    Id = p.Id,
+                    Title = p.Title,
+                    StartDate = p.StartDate,
+                    CreatedDate = p.CreatedDate,
+                    CreatedById = p.CreatedById,
+                    Status = p.Status,
+                    EstimatedPrintTimeInSeconds = p.EstimatedPrintTimeInSeconds,
+                    PrintTimeInSeconds = p.PrintTimeInSeconds,
+                    ExternalSource = p.ExternalSource,
+                    ExternalId = p.ExternalId,
+                    ProjectId = p.ProjectId,
+                    Project = p.Project,
+                    Printer = p.Printer,
+                    FilamentUsage = p.FilamentUsage,
+                    Images = p.Images,
+                },
+                p.Comments!.Count()))
+            .ToListAsync();
+
+    private PrintSummaryDTO ToSummary(SummaryRow row)
+    {
+        var dto = mapper.Map<PrintSummaryDTO>(row.Print);
+        dto.CommentCount = row.CommentCount;
+        return dto;
+    }
+
     /// <summary>
     /// One usage row as get_print reports it, projected in SQL. A named type rather than an
     /// anonymous one so the projection can be built once, from the shared row rule, and spliced

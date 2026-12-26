@@ -24,17 +24,11 @@ public class PrinterMaintenanceService(
     ///
     /// The owner and workspace come from the PRINTER, never from a caller-supplied id: the write
     /// paths already prove the caller may manage the machine, and re-deriving them from the
-    /// entity is what keeps that proof and this invalidation from drifting apart.
+    /// entity is what keeps that proof and this invalidation from drifting apart. Every write has
+    /// loaded the printer for that proof, so it is passed in rather than read again.
     /// </summary>
-    private async Task InvalidateAnalyticsCache(long printerId)
-    {
-        var printer = await context.Printers
-            .Where(p => p.Id == printerId)
-            .Select(p => new { p.UserId, p.WorkspaceId })
-            .FirstOrDefaultAsync();
-
-        if (printer is not null) cacheVersionService.InvalidateResourceCaches(printer.UserId, printer.WorkspaceId);
-    }
+    private void InvalidateAnalyticsCache(Printer printer) =>
+        cacheVersionService.InvalidateResourceCaches(printer.UserId, printer.WorkspaceId);
 
     /// <summary>
     /// The printer a maintenance write names: missing or outside the caller's workspaces is
@@ -78,6 +72,11 @@ public class PrinterMaintenanceService(
 
         return entry;
     }
+
+    public Task<Printer?> GetTargetPrinter(long printerId) =>
+        context.Printers
+            .Include(p => p.Category)
+            .SingleOrDefaultAsync(p => p.Id == printerId);
 
     public async Task<PagedList<PrinterMaintenanceDto>> GetPrinterMaintenanceInWorkspace(
         long workspaceId,
@@ -197,7 +196,8 @@ public class PrinterMaintenanceService(
     {
         var userId = caller.UserId;
         var newEntry = mapper.Map<PrinterMaintenance>(dto);
-        newEntry.Printer = await RequireManageablePrinterAsync(newEntry.PrinterId, caller);
+        var printer = await RequireManageablePrinterAsync(newEntry.PrinterId, caller);
+        newEntry.Printer = printer;
 
         newEntry.CreatedById = userId;
         newEntry.UpdatedById = userId;
@@ -206,7 +206,7 @@ public class PrinterMaintenanceService(
         await context.SaveChangesAsync();
 
         telemetry.TrackEvent("PrinterMaintenanceAdd");
-        await InvalidateAnalyticsCache(newEntry.PrinterId);
+        InvalidateAnalyticsCache(printer);
 
         // Null-forgiven: the entry was just persisted, so the re-read always finds it.
         return (await GetEntryById(newEntry.Id))!;
@@ -216,7 +216,9 @@ public class PrinterMaintenanceService(
     public async Task<PrinterMaintenance> UpdateEntry(Guid id, PutPrinterMaintenanceDto dto, WorkspaceCaller caller)
     {
         var userId = caller.UserId;
-        var existingEntry = await GetEntryById(id);
+        // Find, for both rows: the controller has just read them in this same context to check who
+        // may change them, so neither costs another query.
+        var existingEntry = await context.PrinterMaintenance.FindAsync(id);
 
         if (existingEntry == null)
         {
@@ -225,7 +227,8 @@ public class PrinterMaintenanceService(
 
         var updatedEntry = mapper.Map<PutPrinterMaintenanceDto, PrinterMaintenance>(dto, existingEntry);
 
-        updatedEntry.Printer = await RequireManageablePrinterAsync(dto.PrinterId, caller);
+        var printer = await RequireManageablePrinterAsync(dto.PrinterId, caller);
+        updatedEntry.Printer = printer;
 
         updatedEntry.UpdatedById = userId;
 
@@ -249,10 +252,10 @@ public class PrinterMaintenanceService(
         }
 
         telemetry.TrackEvent("PrinterMaintenanceEdit");
-        await InvalidateAnalyticsCache(updatedEntry.PrinterId);
+        InvalidateAnalyticsCache(printer);
 
-        // Null-forgiven: the entry was just persisted, so the re-read always finds it.
-        return (await GetEntryById(updatedEntry.Id))!;
+        // The tracked entity is what was saved, with its printer attached above.
+        return updatedEntry;
     }
 
 
@@ -276,15 +279,14 @@ public class PrinterMaintenanceService(
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        // Captured BEFORE the delete: afterwards the row is gone and the owner is no longer
-        // derivable from it.
-        var printerId = entry.PrinterId;
+        // Captured BEFORE the delete, which detaches the entry. GetEntryById includes the printer.
+        var printer = entry.Printer;
 
         context.PrinterMaintenance.Remove(entry);
 
         await context.SaveChangesAsync();
 
         telemetry.TrackEvent("PrinterMaintenanceDelete");
-        await InvalidateAnalyticsCache(printerId);
+        InvalidateAnalyticsCache(printer);
     }
 }

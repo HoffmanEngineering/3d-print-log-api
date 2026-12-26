@@ -44,7 +44,7 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
         var granularity = filter.ResolveGranularity();
 
         var current = await Aggregate(
-            userId, workspaceId, filter, filter.FromDate, filter.ToDate, zone, granularity, now, ct);
+            userId, workspaceId, filter, filter.FromDate, filter.ToDate, zone, granularity, now, tilesOnly: false, ct);
 
         // PreviousWindow, not TimeBucketer.PreviousWindow: the latter subtracts a UTC span,
         // which lands an hour off local midnight whenever the range crosses a DST boundary.
@@ -56,7 +56,7 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
         {
             previous = await Aggregate(
                 userId, workspaceId, previousFilter, previousFilter.FromDate, previousFilter.ToDate,
-                zone, granularity, now, ct);
+                zone, granularity, now, tilesOnly: true, ct);
         }
 
         return new OverviewResponse(
@@ -86,10 +86,16 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
         OverviewHighlights Highlights,
         double MaterialMl);
 
+    /// <param name="tilesOnly">
+    /// True for the previous window, of which BuildTiles reads the tile VALUES and nothing else.
+    /// The series, the highlights and the two estimate counts (a coverage note, always about the
+    /// current window) are then not queried, and are left empty.
+    /// </param>
     private async Task<AggregateResult> Aggregate(
         long userId, long workspaceId, AnalyticsFilter filter,
         DateTimeOffset? from, DateTimeOffset? to,
-        TimeZoneInfo zone, AnalyticsGranularity granularity, DateTimeOffset now, CancellationToken ct)
+        TimeZoneInfo zone, AnalyticsGranularity granularity, DateTimeOffset now, bool tilesOnly,
+        CancellationToken ct)
     {
         var hasRange = from.HasValue && to.HasValue;
         var scoped = AnalyticsQueryScope.ForWorkspace(
@@ -105,9 +111,9 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
 
         // Top-level sums so the shared expressions translate. Never inside a GroupBy.
         var durationSeconds = await scoped.SumAsync(PrintMetrics.DurationSecondsExpr, ct);
-        var durationEstimated = await scoped.CountAsync(PrintMetrics.DurationIsEstimatedExpr, ct);
+        var durationEstimated = tilesOnly ? 0 : await scoped.CountAsync(PrintMetrics.DurationIsEstimatedExpr, ct);
         var materialMg = await scoped.SumAsync(PrintMetrics.MaterialMgExpr, ct);
-        var materialEstimated = await scoped.CountAsync(PrintMetrics.MaterialIsEstimatedExpr, ct);
+        var materialEstimated = tilesOnly ? 0 : await scoped.CountAsync(PrintMetrics.MaterialIsEstimatedExpr, ct);
         var materialMl = await scoped.SumAsync(PrintMetrics.MaterialMlExpr, ct);
 
         var statusCounts = await scoped
@@ -118,10 +124,13 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
         // A missing key reads as "unknown", not "none".
         foreach (var name in Enum.GetNames<Print.PrintStatus>()) statusCounts.TryAdd(name, 0);
 
-        var (series, seriesTruncated) = await BuildSeries(
-            scoped, counts, from, to, zone, granularity, now, ct);
+        var (series, seriesTruncated) = tilesOnly
+            ? (Array.Empty<SeriesBucket>(), false)
+            : await BuildSeries(scoped, counts, from, to, zone, granularity, now, ct);
         var (cost, costExclusions, currency, priciest) = await ComputeCost(userId, workspaceId, scoped, ct);
-        var highlights = await BuildHighlights(scoped, workspaceId, priciest, ct);
+        var highlights = tilesOnly
+            ? new OverviewHighlights(null, null, null, null)
+            : await BuildHighlights(scoped, workspaceId, priciest, ct);
 
         return new AggregateResult(printCount, undatedCount, durationSeconds, durationEstimated,
             materialMg, materialEstimated, cost, costExclusions, currency, statusCounts,

@@ -371,18 +371,8 @@ public class ProjectService(
             .AsSplitQuery()
             .AsNoTracking();
 
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var trimmed = search.Trim();
-            query = query.Where(p => p.Name!.Contains(trimmed) || p.Reference!.Contains(trimmed));
-        }
-
-        if (status.HasValue)
-            query = query.Where(p => p.Status == status.Value);
-
-        var orderedQuery = sortBy == "createdDate"
-            ? query.OrderByDescending(p => p.CreatedDate)
-            : query.OrderByDescending(p => p.UpdatedDate);
+        query = Matching(query, search, status);
+        var orderedQuery = Ordered(query, sortBy);
 
         var total = await query.CountAsync();
         var items = await orderedQuery
@@ -394,17 +384,57 @@ public class ProjectService(
         return new PagedList<ProjectSummaryDto>(dtos, total, pageNumber, pageSize);
     }
 
+    /// <inheritdoc />
+    public async Task<PagedList<ProjectLookupDto>> GetProjectLookupAsync(
+        PagedRequest paging, long workspaceId, string? search, Project.ProjectStatus? status, string sortBy, CancellationToken cancellationToken)
+    {
+        var query = Matching(context.Projects.InWorkspace(workspaceId), search, status);
+
+        var total = await query.CountAsync(cancellationToken);
+        var items = await Ordered(query, sortBy)
+            .Skip((paging.PageNumber - 1) * paging.PageSize)
+            .Take(paging.PageSize)
+            .Select(p => new ProjectLookupDto(p.Id, p.Name, p.Reference, p.Status))
+            .ToListAsync(cancellationToken);
+
+        return new PagedList<ProjectLookupDto>(items, total, paging.PageNumber, paging.PageSize);
+    }
+
+    private static IQueryable<Project> Matching(IQueryable<Project> query, string? search, Project.ProjectStatus? status)
+    {
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var trimmed = search.Trim();
+            query = query.Where(p => p.Name!.Contains(trimmed) || p.Reference!.Contains(trimmed));
+        }
+
+        if (status.HasValue)
+            query = query.Where(p => p.Status == status.Value);
+
+        return query;
+    }
+
+    private static IQueryable<Project> Ordered(IQueryable<Project> query, string sortBy) =>
+        sortBy == "createdDate"
+            ? query.OrderByDescending(p => p.CreatedDate)
+            : query.OrderByDescending(p => p.UpdatedDate);
+
     public async Task<Project?> GetProjectByIdAsync(Guid id)
     {
+        // Split: in one query the images and the prints' usage rows multiply, so 10 images and 200
+        // usage rows came back as 2,000 rows, each repeating the project and the whole print.
         return await context.Projects
             .Include(p => p.Images!)
-                .ThenInclude(i => i.File)
             .Include(p => p.Prints!)
                 .ThenInclude(pr => pr.FilamentUsage!)
                     .ThenInclude(pf => pf.Filament)
+            .AsSplitQuery()
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == id);
     }
+
+    public Task<Project?> GetProjectForAccessCheckAsync(Guid id) =>
+        context.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
 
     public async Task<List<Guid>> GetPublicProjectIdsAsync(CancellationToken cancellationToken = default)
     {

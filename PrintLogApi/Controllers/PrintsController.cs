@@ -107,10 +107,7 @@ public class PrintsController(
 
         long? currentUserId = User.GetUserId();
 
-        // Same condition as `!userId.HasValue && !currentUserId.HasValue`, written so the
-        // resulting id is a non-nullable local the compiler can follow thirty lines down to
-        // its use. currentUserId itself is still needed separately for the cache key.
-        if ((userId ?? currentUserId) is not { } targetUserId)
+        if (!userId.HasValue && !currentUserId.HasValue)
         {
             return BadRequest("User is not logged in, and summary is not filtered by a specific userId. Please log in and try again.");
         }
@@ -142,26 +139,56 @@ public class PrintsController(
             projectIds.Add(filterByProjectId.Value);
         }
 
+        // Someone else's id is a visitor reading that user's public prints; otherwise this is the
+        // caller's own list, which is their active workspace.
+        return userId.HasValue && userId != currentUserId
+            ? await SummaryPageAsync(pagingRequest, searchText, sortRequest, filterByPrinterIds, filterByFilamentIds,
+                                     statuses, projectIds, fromDate, toDate, publicPrintsOf: userId, workspaceId: null)
+            : await SummaryPageAsync(pagingRequest, searchText, sortRequest, filterByPrinterIds, filterByFilamentIds,
+                                     statuses, projectIds, fromDate, toDate, publicPrintsOf: null,
+                                     workspaceId: (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))?.ActiveWorkspaceId);
+    }
+
+    /// <summary>
+    /// One page of print summaries, from the cache when it may be. Either a visitor's view of
+    /// someone's public prints (<paramref name="publicPrintsOf"/>), or a member's view of a
+    /// workspace (<paramref name="workspaceId"/>), which the caller has checked they may read.
+    /// </summary>
+    private async Task<PagedList<PrintSummaryDTO>> SummaryPageAsync(
+        PagedRequest pagingRequest,
+        string? searchText,
+        SortRequest<PrintSummarySortColumn> sortRequest,
+        IEnumerable<long> filterByPrinterIds,
+        IEnumerable<Guid> filterByFilamentIds,
+        List<Print.PrintStatus> statuses,
+        List<Guid> projectIds,
+        DateTimeOffset? fromDate,
+        DateTimeOffset? toDate,
+        long? publicPrintsOf,
+        long? workspaceId)
+    {
+        var currentUserId = User.GetUserId();
+
         // A reader who is not the owner is cached only for the shapes the public pages send;
         // anything else would let one visitor fill the shared cache by varying a query value.
         // Same condition as SearchPrintSummary's "someone else's public prints".
-        var viewerIsOwner = !userId.HasValue || userId == currentUserId;
+        var viewerIsOwner = publicPrintsOf is null;
         if (!PrintSummaryCachePolicy.ShouldCache(viewerIsOwner, pagingRequest, searchText, filterByPrinterIds,
                                                  filterByFilamentIds, sortRequest, statuses, projectIds,
                                                  fromDate, toDate))
         {
             // The injected service is safe here: nothing else shares this computation.
             return await printService.SearchPrintSummary(pagingRequest, searchText, sortRequest, filterByPrinterIds,
-                                                         filterByFilamentIds, statuses, userId, currentUserId,
-                                                         await ActiveWorkspaceIdAsync(viewerIsOwner), projectIds,
+                                                         filterByFilamentIds, statuses, publicPrintsOf, currentUserId,
+                                                         workspaceId, projectIds,
                                                          fromDate, toDate);
         }
 
-        // The owner's own list is workspace data; a visitor's view of someone's public prints
-        // stays on that user's version.
-        var activeWorkspaceId = await ActiveWorkspaceIdAsync(viewerIsOwner);
-        var version = viewerIsOwner && currentUserId is { } ownerId && activeWorkspaceId is { } workspaceId
-            ? cacheVersionService.WorkspaceAndUserVersion(workspaceId, ownerId)
+        // A member's list is workspace data; a visitor's view of someone's public prints stays on
+        // that user's version. Null-forgiven: without an id to list, the caller is signed in.
+        var targetUserId = publicPrintsOf ?? currentUserId!.Value;
+        var version = viewerIsOwner && workspaceId is { } listed
+            ? cacheVersionService.WorkspaceAndUserVersion(listed, targetUserId)
             : cacheVersionService.GetUserCacheVersion(targetUserId);
         var cacheKey = GenerateCacheKey(targetUserId, currentUserId, version, pagingRequest, searchText,
                                         filterByPrinterIds, filterByFilamentIds, sortRequest, statuses, projectIds,
@@ -186,7 +213,7 @@ public class PrintsController(
             ct => computation.RunAsync(
                 (services, _) => services.GetRequiredService<IPrintService>()
                     .SearchPrintSummary(pagingRequest, searchText, sortRequest, filterByPrinterIds,
-                                        filterByFilamentIds, statuses, userId, currentUserId, activeWorkspaceId,
+                                        filterByFilamentIds, statuses, publicPrintsOf, currentUserId, workspaceId,
                                         projectIds, fromDate, toDate),
                 ct),
             SummaryCacheOptions,
@@ -194,13 +221,65 @@ public class PrintsController(
     }
 
     /// <summary>
-    /// The caller's active workspace when the summary is their own list (it lists that
-    /// workspace), else null: a visitor's view of someone's public prints has no workspace.
+    /// List a project's prints, newest start date first.
     /// </summary>
-    private async Task<long?> ActiveWorkspaceIdAsync(bool viewerIsOwner) =>
-        viewerIsOwner && await workspaceContext.GetCallerAsync(HttpContext.RequestAborted) is { } caller
-            ? caller.ActiveWorkspaceId
-            : null;
+    /// <remarks>
+    /// The same page as `GET /api/Prints/summary` with `filterByProjectId`, for a caller that
+    /// knows only the project's id. A member of the project's workspace gets every print in the
+    /// project, whichever workspace is active; anyone else gets its creator's public ones, and
+    /// needs no credentials.
+    /// </remarks>
+    /// <param name="projectId">The project's id.</param>
+    /// <param name="pagingRequest">The paging request.</param>
+    /// <response code="200">The project's prints that the caller may see.</response>
+    /// <response code="403">Returned if the project is private and the caller is not in its workspace.</response>
+    /// <response code="404">Returned if no project has this id.</response>
+    [HttpGet("/api/Projects/{projectId:guid}/prints")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PagedList<PrintSummaryDTO>>> GetProjectPrints(
+        Guid projectId, [FromQuery] PagedRequest pagingRequest)
+    {
+        var project = await context.Projects
+            .Where(p => p.Id == projectId)
+            .Select(p => new { p.CreatedById, p.ViewStatus, p.WorkspaceId })
+            .SingleOrDefaultAsync(HttpContext.RequestAborted);
+        if (project == null)
+        {
+            return NotFound();
+        }
+
+        // The project page's own rule (ProjectsController.GetProjectById).
+        var isMember = await workspaceContext.GetCallerAsync(HttpContext.RequestAborted) is { } caller
+            && workspaceAccess.Can(caller, project.WorkspaceId, WorkspaceAction.Read);
+        if (!isMember && !Project.IsViewableByNonOwner(project.ViewStatus))
+        {
+            return Forbid();
+        }
+
+        // The same page as the summary action, so which prints a visitor sees, what is cached and
+        // under which key stay decided in one place. The two requests share cache entries. A member
+        // reads the project's own workspace, not the active one: a link opens the same project
+        // whichever workspace they were last in.
+        return await SummaryPageAsync(
+            pagingRequest,
+            searchText: null,
+            new SortRequest<PrintSummarySortColumn>
+            {
+                SortColumn = PrintSummarySortColumn.StartDate,
+                SortDirection = SortDirection.Desc,
+            },
+            filterByPrinterIds: [],
+            filterByFilamentIds: [],
+            statuses: [],
+            projectIds: [projectId],
+            fromDate: null,
+            toDate: null,
+            publicPrintsOf: isMember ? null : project.CreatedById,
+            workspaceId: isMember ? project.WorkspaceId : null);
+    }
 
     private static readonly HybridCacheEntryOptions SummaryCacheOptions = new()
     {
@@ -322,7 +401,8 @@ public class PrintsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PrintDetailDTO>> GetPrintById(long id)
     {
-        var print = await printService.GetPrintById(id);
+        // Only who owns it and who may see it; the projection below reads what is returned.
+        var print = await printService.GetPrintForAccessCheck(id);
 
         if (print == null)
         {
@@ -490,7 +570,8 @@ public class PrintsController(
             return BadRequest("ID in route does not match body.");
         }
 
-        var existingPrint = await printService.GetPrintById(id);
+        // Who may edit it, only: UpdatePrint loads what it changes.
+        var existingPrint = await printService.GetPrintForAccessCheck(id);
 
         if (existingPrint == null)
         {
@@ -908,7 +989,8 @@ public class PrintsController(
     public async Task<ActionResult<PrintDetailDTO>> UpdatePrintStatus(long id, PrintStatus newStatus)
     {
 
-        var existingPrint = await printService.GetPrintById(id);
+        // Who may edit it, only: the service loads the print that is changed and returned.
+        var existingPrint = await printService.GetPrintForAccessCheck(id);
 
         if (existingPrint == null)
         {
@@ -932,7 +1014,7 @@ public class PrintsController(
             // Same reason as PutPrint.
             InvalidateAffectedCaches(existingPrint.Printer.WorkspaceId, userId.Value, existingPrint.CreatedById, existingPrint.Printer.UserId);
 
-            return CreatedAtAction("GetPrintById", new { id = existingPrint.Id }, mapper.Map<PrintDetailDTO>(existingPrint));
+            return CreatedAtAction("GetPrintById", new { id = existingPrint.Id }, mapper.Map<PrintDetailDTO>(updatedPrint));
         }
         catch (DoesNotExistException)
         {
@@ -1413,9 +1495,9 @@ public class PrintsController(
             return Unauthorized();
         }
 
-        var print = await printService.GetPrintById(printId);
+        var print = await printService.GetPrintForAccessCheck(printId);
 
-        if (print == null || !print.Images!.Any(i => i.Id == imageId))
+        if (print == null || !await context.PrintImages.AnyAsync(i => i.Id == imageId && i.PrintId == printId))
         {
             return NotFound();
         }
@@ -1790,6 +1872,9 @@ public class PrintsController(
             };
         }
 
+        // The print's owner and workspace see the count in their lists, whoever commented.
+        InvalidateAffectedCaches(print.Printer.WorkspaceId, print.CreatedById);
+
         // Null-forgiven: the comment was just persisted, so the re-read always finds it.
         var mappedComment = await commentService.GetCommentDetailById(comment.Id);
 
@@ -1843,6 +1928,7 @@ public class PrintsController(
 
         // Delete the print and comment:
         await commentService.DeleteCommentById(commentId);
+        InvalidateAffectedCaches(print.Printer.WorkspaceId, print.CreatedById);
 
         return Ok();
     }

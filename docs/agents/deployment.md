@@ -2,12 +2,17 @@
 
 GitHub Actions, and the triggers differ in a way that matters:
 
-- `ci.yml` — every push to `main` and every PR targeting `main`. Build and test only.
-- `deploy.yml` — **only on pushing a `v*` tag**. Merging to `main` does not release; tag a commit
-  to deploy it.
+- `ci.yml` — every push to `main` and every PR targeting `main`. Checks only, no deploy: formatting
+  (`dotnet format --verify-no-changes`), build, EF model against migrations, tests, OpenAPI lint
+  and vulnerable packages.
+- `deploy.yml` — releases **only on pushing a `v*` tag**. Merging to `main` does not release; tag a
+  commit to deploy it. A manual run (`workflow_dispatch`) builds and deploys nothing; it only tests
+  the production SQL firewall path.
 
-`deploy.yml` builds, tests, publishes, and produces two artifacts — a `migration-script` for review
-and an `efbundle` to apply. The deploy job is gated on the `production` GitHub Environment, so it
+`deploy.yml` builds, publishes, and produces two artifacts — a `migration-script` for review
+and an `efbundle` to apply. Its `test` job waits for CI's run on the same commit
+(`.github/scripts/ci-passed.sh`) and runs the suite itself only when that run did not pass, so a
+release never ships untested. The deploy job is gated on the `production` GitHub Environment, so it
 waits for a required reviewer before running the bundle against the production database and
 deploying to App Service. Review the `migration-script` artifact before approving. A release with
 migrations needs the rebuild list in `docs/agents/database.md` ("Before asking for production

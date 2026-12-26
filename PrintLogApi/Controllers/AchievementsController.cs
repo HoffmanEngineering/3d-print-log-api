@@ -12,7 +12,7 @@ namespace PrintLogApi.Controllers;
 [Route("api/achievements")]
 [ApiController]
 [Authorize]
-public class AchievementsController(IAchievementQueryService achievements) : ControllerBase
+public class AchievementsController(IAchievementQueryService achievements, MyAchievementsCache myAchievements) : ControllerBase
 {
     /// <summary>
     /// Get the achievement catalog. Hidden badges are counted but never described.
@@ -46,7 +46,7 @@ public class AchievementsController(IAchievementQueryService achievements) : Con
             return Unauthorized();
         }
 
-        return Ok(await achievements.GetMineAsync(userId.Value, honorDismissedHint: true, ct));
+        return Ok(await myAchievements.GetAsync(userId.Value, ct));
     }
 
     /// <summary>
@@ -88,6 +88,7 @@ public class AchievementsController(IAchievementQueryService achievements) : Con
         {
             return BadRequest(ex.Message);
         }
+        myAchievements.Invalidate(userId.Value);
 
         return NoContent();
     }

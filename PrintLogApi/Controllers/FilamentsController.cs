@@ -228,7 +228,7 @@ public class FilamentsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<FilamentDetailDto>> GetFilament(Guid id)
     {
-        var filament = await filamentService.GetFilamentById(id);
+        var filament = await filamentService.GetFilamentWithoutPrints(id);
 
         if (filament == null)
         {
@@ -241,9 +241,15 @@ public class FilamentsController(
             return Forbid();
         }
 
-        // Hydration runs here rather than in the service because GetFilamentById returns the
-        // entity and the controller owns the map. Signing is never a member mapping.
+        // Hydration runs here rather than in the service because the service returns the entity
+        // and the controller owns the map. Signing is never a member mapping.
         var dto = mapper.Map<FilamentDetailDto>(filament);
+        if (!await filamentService.HydrateUsageFiguresAsync(dto, HttpContext.RequestAborted))
+        {
+            // Deleted since it was read above.
+            return NotFound();
+        }
+
         await filamentService.HydrateDetailImageUrlsAsync(dto, HttpContext.RequestAborted);
         return dto;
     }

@@ -38,6 +38,26 @@ public class AnalyticsWorkspaceTests(CustomWebApplicationFactory factory) : ICla
     }
 
     /// <summary>
+    /// The previous window has its own, cheaper queries, so it has to follow the same boundary. The
+    /// seeded prints started an hour ago: before this window, inside the one before it.
+    /// </summary>
+    [Fact]
+    public async Task ComparePrevious_CountsOnlyActiveWorkspace()
+    {
+        var (owner, member, shared) = await SeedFarmAsync();
+        var to = DateTimeOffset.UtcNow;
+        var window = $"&fromDate={to.AddMinutes(-45):yyyy-MM-ddTHH:mm:ssZ}&toDate={to:yyyy-MM-ddTHH:mm:ssZ}&comparePrevious=true";
+
+        Assert.Equal(1, (await OverviewAsync(owner, workspaceId: null, window)).Tiles.PrintCount.Previous);
+        Assert.Equal(2, (await OverviewAsync(owner, shared, window)).Tiles.PrintCount.Previous);
+        Assert.Equal(2, (await OverviewAsync(member, shared, window)).Tiles.PrintCount.Previous);
+
+        Assert.Equal(2.00m, (await CostsAsync(owner, workspaceId: null, window)).FilamentSpend.Previous);
+        Assert.Equal(6.00m, (await CostsAsync(owner, shared, window)).FilamentSpend.Previous);
+        Assert.Equal(6.00m, (await CostsAsync(member, shared, window)).FilamentSpend.Previous);
+    }
+
+    /// <summary>
     /// The owner has one print on a personal printer; in the shared workspace the owner has one
     /// print and the member one, both on the owner's printer and spool there.
     /// </summary>
@@ -58,16 +78,16 @@ public class AnalyticsWorkspaceTests(CustomWebApplicationFactory factory) : ICla
         return (owner, member, shared);
     }
 
-    private async Task<OverviewResponse> OverviewAsync(TestUser user, long? workspaceId)
+    private async Task<OverviewResponse> OverviewAsync(TestUser user, long? workspaceId, string window = "")
     {
-        var response = await _kit.SendAsync(user, HttpMethod.Get, "/api/Analytics/overview?timeZone=UTC", workspaceId: workspaceId);
+        var response = await _kit.SendAsync(user, HttpMethod.Get, $"/api/Analytics/overview?timeZone=UTC{window}", workspaceId: workspaceId);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<OverviewResponse>(Ct))!;
     }
 
-    private async Task<CostsResponse> CostsAsync(TestUser user, long? workspaceId)
+    private async Task<CostsResponse> CostsAsync(TestUser user, long? workspaceId, string window = "")
     {
-        var response = await _kit.SendAsync(user, HttpMethod.Get, "/api/Analytics/costs?timeZone=UTC", workspaceId: workspaceId);
+        var response = await _kit.SendAsync(user, HttpMethod.Get, $"/api/Analytics/costs?timeZone=UTC{window}", workspaceId: workspaceId);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<CostsResponse>(Ct))!;
     }

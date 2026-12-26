@@ -1070,7 +1070,12 @@ public class Startup
 
         app.UseCors(builder =>
         {
-            builder.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod().WithExposedHeaders("Request-Context");
+            // Without a max age a browser keeps a preflight answer for about five seconds, so nearly
+            // every authenticated call pays an extra OPTIONS round trip. Two hours is the most
+            // Chromium honours; Firefox allows a day. The policy is the same for every origin and
+            // path, so a cached answer is only ever wrong for that long after the policy changes.
+            builder.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod().WithExposedHeaders("Request-Context")
+                .SetPreflightMaxAge(TimeSpan.FromHours(2));
         });
 
         // Both wrap routing, authentication and ApiKeyMiddleware, because that is where the

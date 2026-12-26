@@ -59,6 +59,97 @@ public class ProjectWorkspaceTests(CustomWebApplicationFactory factory) : IClass
     }
 
     [Fact]
+    public async Task ProjectLookup_ListsOnlyActiveWorkspace()
+    {
+        var owner = await _kit.NewUserAsync();
+        var member = await _kit.NewUserAsync();
+        var shared = await _kit.NewSharedWorkspaceAsync(owner, (member, WorkspaceRole.Member));
+        var personalProject = await SeedProjectAsync(owner, owner.PersonalWorkspaceId);
+        var sharedProject = await SeedProjectAsync(owner, shared);
+
+        Assert.Equal([personalProject], await LookupIdsAsync(owner, workspaceId: null));
+        Assert.Equal([sharedProject], await LookupIdsAsync(owner, shared));
+        Assert.Equal([sharedProject], await LookupIdsAsync(member, shared));
+    }
+
+    [Fact]
+    public async Task ProjectPrints_ShowAMemberEveryPrint_WhicheverWorkspaceIsActive()
+    {
+        var owner = await _kit.NewUserAsync();
+        var viewer = await _kit.NewUserAsync();
+        var member = await _kit.NewUserAsync();
+        var shared = await _kit.NewSharedWorkspaceAsync(owner, (member, WorkspaceRole.Member), (viewer, WorkspaceRole.Viewer));
+        var printer = await SeedPrinterAsync(owner, shared);
+        var project = await SeedProjectAsync(owner, shared);
+        long[] prints = [await SeedPrintAsync(owner, printer, project), await SeedPrintAsync(member, printer, project)];
+
+        // The viewer made neither the project nor a print in it, and the prints are private.
+        foreach (var user in new[] { owner, member, viewer })
+        {
+            Assert.Equal(prints, await ProjectPrintIdsAsync(user, project, workspaceId: null));
+            Assert.Equal(prints, await ProjectPrintIdsAsync(user, project, shared));
+        }
+
+        // Reading another workspace's project must not fill the cache for the caller's own list.
+        var own = await _kit.SendAsync(owner, HttpMethod.Get, $"/api/Prints/summary?PageSize=100&SortColumn=2&SortDirection=2&filterByProjectId={project}");
+        own.EnsureSuccessStatusCode();
+        Assert.Empty((await own.Content.ReadFromJsonAsync<PagedList<PrintSummaryDTO>>(Ct))!.Items);
+    }
+
+    [Fact]
+    public async Task ProjectPrints_OfAPrivateProject_AreForbiddenToANonMember()
+    {
+        var owner = await _kit.NewUserAsync();
+        var outsider = await _kit.NewUserAsync();
+        var shared = await _kit.NewSharedWorkspaceAsync(owner);
+        var project = await SeedProjectAsync(owner, shared);
+
+        var response = await _kit.SendAsync(outsider, HttpMethod.Get, $"/api/Projects/{project}/prints");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ProjectPrints_OfAPublicProject_ShowANonMemberThePublicOnes()
+    {
+        var owner = await _kit.NewUserAsync();
+        var outsider = await _kit.NewUserAsync();
+        var shared = await _kit.NewSharedWorkspaceAsync(owner);
+        var printer = await SeedPrinterAsync(owner, shared);
+        var project = await SeedProjectAsync(owner, shared);
+        await SeedPrintAsync(owner, printer, project);
+        var visible = await SeedPrintAsync(owner, printer, project);
+        await _kit.WithDbAsync(db => db.Projects.Where(p => p.Id == project)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.ViewStatus, Project.ProjectViewStatus.Public), Ct));
+        await _kit.WithDbAsync(db => db.Prints.Where(p => p.Id == visible)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.ViewStatus, Print.PrintViewStatus.Public), Ct));
+
+        Assert.Equal([visible], await ProjectPrintIdsAsync(outsider, project, workspaceId: null));
+    }
+
+    [Fact]
+    public async Task CommentCount_IsRefreshedForEveryMember()
+    {
+        var owner = await _kit.NewUserAsync();
+        var member = await _kit.NewUserAsync();
+        var shared = await _kit.NewSharedWorkspaceAsync(owner, (member, WorkspaceRole.Member));
+        var printer = await SeedPrinterAsync(owner, shared);
+        var print = await SeedPrintAsync(owner, printer);
+        await _kit.WithDbAsync(db => db.Prints.Where(p => p.Id == print)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.AllowComments, true), Ct));
+        Assert.Equal(0, await CommentCountAsync(member, shared));
+
+        // The owner comments on their own print: only the workspace's version tells the member.
+        var posted = await _kit.SendAsync(owner, HttpMethod.Post, $"/api/Prints/{print}/comment", new { body = "Nice" }, shared);
+        posted.EnsureSuccessStatusCode();
+        Assert.Equal(1, await CommentCountAsync(member, shared));
+
+        var commentId = await _kit.WithDbAsync(db => db.PrintComments.Where(c => c.PrintId == print).Select(c => c.CommentId).SingleAsync(Ct));
+        (await _kit.SendAsync(owner, HttpMethod.Delete, $"/api/Prints/{print}/comment/{commentId}", workspaceId: shared)).EnsureSuccessStatusCode();
+        Assert.Equal(0, await CommentCountAsync(member, shared));
+    }
+
+    [Fact]
     public async Task GetProject_PrivateInSharedWorkspace_IsVisibleToAViewer()
     {
         var owner = await _kit.NewUserAsync();
@@ -324,6 +415,30 @@ public class ProjectWorkspaceTests(CustomWebApplicationFactory factory) : IClass
         response.EnsureSuccessStatusCode();
         var page = await response.Content.ReadFromJsonAsync<PagedList<ProjectSummaryDto>>(Ct);
         return page!.Items.Select(p => p.Id).ToList();
+    }
+
+    private async Task<List<Guid>> LookupIdsAsync(TestUser user, long? workspaceId)
+    {
+        var response = await _kit.SendAsync(user, HttpMethod.Get, "/api/Projects/lookup?PageNumber=1&PageSize=100", workspaceId: workspaceId);
+        response.EnsureSuccessStatusCode();
+        var page = await response.Content.ReadFromJsonAsync<PagedList<ProjectLookupDto>>(Ct);
+        return page!.Items.Select(p => p.Id).ToList();
+    }
+
+    /// <summary>In id order: the seeded prints have no start date to sort by.</summary>
+    private async Task<List<long>> ProjectPrintIdsAsync(TestUser user, Guid project, long? workspaceId)
+    {
+        var response = await _kit.SendAsync(user, HttpMethod.Get, $"/api/Projects/{project}/prints?PageSize=100", workspaceId: workspaceId);
+        response.EnsureSuccessStatusCode();
+        var page = await response.Content.ReadFromJsonAsync<PagedList<PrintSummaryDTO>>(Ct);
+        return page!.Items.Select(p => p.Id).Order().ToList();
+    }
+
+    private async Task<int> CommentCountAsync(TestUser user, long workspaceId)
+    {
+        var response = await _kit.SendAsync(user, HttpMethod.Get, "/api/Prints/summary?PageSize=100", workspaceId: workspaceId);
+        response.EnsureSuccessStatusCode();
+        return Assert.Single((await response.Content.ReadFromJsonAsync<PagedList<PrintSummaryDTO>>(Ct))!.Items).CommentCount;
     }
 
     private Task<long> SeedPrinterAsync(TestUser owner, long workspaceId) => _kit.WithDbAsync(async db =>

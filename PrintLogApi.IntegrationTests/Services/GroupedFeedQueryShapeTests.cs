@@ -7,6 +7,7 @@ using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.DTOs.Print;
+using PrintLogApi.Models.SortEnums;
 using PrintLogApi.Services;
 using PrintLogApi.Workspaces;
 using Xunit;
@@ -233,18 +234,67 @@ public class GroupedFeedQueryShapeTests : IClassFixture<CustomWebApplicationFact
             pageNumber: 1,
             pageSize: 25,
             workspaceId: TestUserWorkspaceId(),
-            searchText: "needle");
+            searchText: "needle",
+            sortRequest: MaterialSort);
 
-        // The totals query is identifiable by the table it aggregates. It must reach its rows
-        // through print ids, never by repeating the text search.
-        var filamentAggregates = recorder.Commands.FindAll(c =>
-            Normalize(c).Contains("FROM PrintFilament", StringComparison.Ordinal)
-            && c.Contains("SUM(", StringComparison.Ordinal));
+        // The totals query is identifiable by the table it reads and the measure it resolves. It
+        // must reach its rows through print ids, never by repeating the text search.
+        var usageReads = UsageReads(recorder);
 
-        Assert.NotEmpty(filamentAggregates);
-        Assert.All(filamentAggregates, sql =>
+        Assert.NotEmpty(usageReads);
+        Assert.All(usageReads, sql =>
             Assert.False(
                 IsSearchStatement(sql),
                 "The filament totals query re-ran the text search: " + sql));
     }
+
+    /// <summary>
+    /// Summed in SQL, EF wrote the totals as a subquery repeated per group, each one parsing the
+    /// whole id list again on SQL Server: seconds for a user with thousands of prints. The rows
+    /// come back flat and are summed in memory instead.
+    /// </summary>
+    [Fact]
+    public async Task UsageTotals_AreReadAsRows_NotAggregatedPerGroup()
+    {
+        var (service, recorder) = RecordingService();
+
+        await service.GetGroupedFeedAsync(
+            pageNumber: 1,
+            pageSize: 25,
+            workspaceId: TestUserWorkspaceId(),
+            sortRequest: MaterialSort);
+
+        // Before the page's own detail queries, which are bounded by the page size.
+        var usageReads = UsageReads(recorder);
+        Assert.NotEmpty(usageReads);
+        Assert.All(usageReads, sql =>
+            Assert.DoesNotContain("GROUP BY", sql, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task StandaloneUsage_IsReadOnlyForTheMaterialSort()
+    {
+        var (service, recorder) = RecordingService();
+
+        await service.GetGroupedFeedAsync(1, 25, TestUserWorkspaceId(), sortRequest: MaterialSort);
+        var withMaterialSort = UsageReads(recorder).Count;
+
+        recorder.Commands.Clear();
+        await service.GetGroupedFeedAsync(1, 25, TestUserWorkspaceId());
+        var withDefaultSort = UsageReads(recorder).Count;
+
+        Assert.Equal(withMaterialSort - 1, withDefaultSort);
+    }
+
+    private static readonly SortRequest<PrintSummarySortColumn> MaterialSort = new()
+    {
+        SortColumn = PrintSummarySortColumn.FilamentUsage,
+        SortDirection = SortDirection.Desc,
+    };
+
+    /// <summary>The statements that load usage rows' resolved weight to order the feed.</summary>
+    private static List<string> UsageReads(CommandRecorder recorder) =>
+        recorder.Commands.FindAll(c =>
+            Normalize(c).Contains("FROM PrintFilament", StringComparison.Ordinal)
+            && Normalize(c).Contains("AS Mg", StringComparison.Ordinal));
 }

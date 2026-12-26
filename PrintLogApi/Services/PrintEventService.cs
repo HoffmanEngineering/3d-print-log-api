@@ -339,8 +339,20 @@ public class PrintEventService(
         return dropped > 0;
     }
 
-    public Task<bool> IsBridgeLive(long userId, long printerId) =>
-        LiveBridges(userId, printerId, Connection.MoonrakerKind, clock.GetUtcNow().UtcDateTime).AnyAsync();
+    public Task<OpenNotifierPrint?> FindOpenNotifierPrint(long userId, long printerId, CancellationToken ct)
+    {
+        var bridges = LiveBridges(userId, printerId, Connection.MoonrakerKind, clock.GetUtcNow().UtcDateTime);
+
+        // Newest by Id: StartDate is a DateTimeOffset, which SQLite cannot order by.
+        return context.Prints
+            .Where(p => p.PrinterId == printerId
+                && p.CreatedById == userId
+                && p.Status == PrintStatus.Printing
+                && p.ExternalSource == Controllers.MoonrakerController.NotifierSource)
+            .OrderByDescending(p => p.Id)
+            .Select(p => new OpenNotifierPrint(p.Id, bridges.Any()))
+            .FirstOrDefaultAsync(ct);
+    }
 
     /// <summary>
     /// The printer's bridge connections of <paramref name="kind"/> seen within

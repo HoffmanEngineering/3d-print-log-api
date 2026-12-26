@@ -38,7 +38,7 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
         var previousFilter = PreviousWindow.For(filter, now);
         if (previousFilter is null) return current;
 
-        var previous = await Compute(userId, workspaceId, previousFilter, now, ct);
+        var previousFleet = await PreviousFleetUtilization(workspaceId, previousFilter, ct);
 
         // Fleet utilization is the tab's only scalar tile; the per-printer rows are a table,
         // not tiles, and a delta column there is a different feature.
@@ -46,9 +46,71 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
         {
             FleetUtilizationPercent = current.FleetUtilizationPercent with
             {
-                Previous = PreviousWindow.Usable(previous.FleetUtilizationPercent.Value),
+                Previous = PreviousWindow.Usable(previousFleet),
             },
         };
+    }
+
+    /// <summary>
+    /// The previous window's fleet utilization, which is all the tab shows of it: no
+    /// per-printer stats, costs, maintenance or series. The same rules as the current window,
+    /// through the same helpers. Null when it cannot be measured, or is over the row cap.
+    /// </summary>
+    private async Task<double?> PreviousFleetUtilization(
+        long workspaceId, AnalyticsFilter filter, CancellationToken ct)
+    {
+        // PreviousWindow only ever produces a filter with both dates set.
+        if (!filter.HasRange) return null;
+        var from = filter.FromDate.Value;
+        var to = filter.ToDate.Value;
+
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            context.Prints.AsNoTracking(), workspaceId, filter, from, to);
+
+        // Only printers with a print that STARTED in the window count towards the average: an
+        // idle machine is excluded, even one still finishing a print from before it. A ranged
+        // scope holds dated prints only, so these counts add up to the one the row cap bounds.
+        var counts = await scoped
+            .GroupBy(p => new { p.PrinterId, p.Printer.WorkspaceId })
+            .Select(g => new { g.Key.PrinterId, g.Key.WorkspaceId, Count = g.Count() })
+            .ToListAsync(ct);
+        if (counts.Sum(p => p.Count) > AnalyticsService.MaxSeriesRows) return null;
+
+        var active = counts.Where(p => p.WorkspaceId == workspaceId).ToList();
+        if (active.Count == 0) return null;
+
+        var byPrinter = (await LoadUtilizationIntervals(workspaceId, filter, from, to, ct))
+            .ToLookup(i => i.PrinterId);
+        return FleetAverage(active.Select(p => Utilization(byPrinter[p.PrinterId], from, to)));
+    }
+
+    /// <summary>
+    /// Share of the window a printer was printing. Reported only when it actually has a
+    /// measurable interval: a printer whose prints all lack a duration would otherwise report a
+    /// confident 0%, and be averaged into the fleet figure as an idle machine. "We do not know
+    /// how long it ran" is not evidence that it did not run.
+    /// </summary>
+    private static double? Utilization(
+        IEnumerable<(long PrinterId, DateTimeOffset Start, int Duration, int Count)> intervals,
+        DateTimeOffset from, DateTimeOffset to)
+    {
+        var windowSeconds = Math.Max(0, (to - from).TotalSeconds);
+        var measurable = intervals.Where(i => i.Duration > 0).ToList();
+        if (measurable.Count == 0 || windowSeconds <= 0) return null;
+
+        var union = IntervalUnion.UnionSeconds(
+            measurable.Select(i => (i.Start, i.Start.AddSeconds(i.Duration))), from, to);
+        return Math.Min(100.0, 100.0 * union / windowSeconds);
+    }
+
+    /// <summary>
+    /// AVERAGES per-printer figures and never sums them. Callers pass active printers only, so a
+    /// dormant machine does not drag the fleet toward zero.
+    /// </summary>
+    private static double? FleetAverage(IEnumerable<double?> activeUtilizations)
+    {
+        var known = activeUtilizations.OfType<double>().ToList();
+        return known.Count == 0 ? null : known.Average();
     }
 
     /// <param name="now">
@@ -149,7 +211,6 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
         var windowFrom = filter.FromDate
             ?? (intervals.Count > 0 ? intervals.Min(i => i.Start) : now);
         var windowTo = filter.ToDate ?? now;
-        var windowSeconds = Math.Max(0, (windowTo - windowFrom).TotalSeconds);
 
         var utilizationIntervals = seriesTruncated
             ? new List<(long PrinterId, DateTimeOffset Start, int Duration, int Count)>()
@@ -181,22 +242,9 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
             var printCount = s?.PrintCount ?? 0;
             var seconds = s?.DurationSeconds ?? 0;
 
-            double? utilization = null;
-            // Utilization is reported only when this printer actually has a measurable
-            // interval. A printer whose prints all lack a duration would otherwise report a
-            // confident 0%, and be averaged into the fleet figure as an idle machine —
-            // "we do not know how long it ran" is not evidence that it did not run.
-            var printerIntervals = utilizationIntervals
-                .Where(i => i.PrinterId == printer.Id && i.Duration > 0)
-                .ToList();
-
-            if (printerIntervals.Count > 0 && windowSeconds > 0 && !seriesTruncated)
-            {
-                var union = IntervalUnion.UnionSeconds(
-                    printerIntervals.Select(i => (i.Start, i.Start.AddSeconds(i.Duration))),
-                    windowFrom, windowTo);
-                utilization = Math.Min(100.0, 100.0 * union / windowSeconds);
-            }
+            // Empty over the row cap, so utilization is then null rather than partial.
+            var utilization = Utilization(
+                utilizationIntervals.Where(i => i.PrinterId == printer.Id), windowFrom, windowTo);
 
             maintenanceByPrinter.TryGetValue(printer.Id, out var maintenanceCost);
             var printHours = seconds / 3600.0;
@@ -231,11 +279,9 @@ public sealed class PrinterAnalyticsService(PrintLogContext context, TimeProvide
         rows = rows.OrderByDescending(r => r.PrintCount).ThenBy(r => r.PrinterId).ToList();
         coverage.Counted = rows.Count(r => !r.IsIdle);
 
-        // Fleet utilization AVERAGES per-printer figures and never sums them, and idle
-        // printers are excluded so a dormant machine does not drag the fleet toward zero.
         var active = rows.Where(r => !r.IsIdle && r.UtilizationPercent.HasValue).ToList();
         var fleet = new Metric(
-            active.Count == 0 ? null : active.Average(r => r.UtilizationPercent!.Value),
+            FleetAverage(active.Select(r => r.UtilizationPercent)),
             null,
             new CoverageBuilder("printers") { Total = rows.Count, Counted = active.Count }.Build());
 

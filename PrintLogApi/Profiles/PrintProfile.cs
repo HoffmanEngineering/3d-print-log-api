@@ -60,7 +60,9 @@ public class PrintProfile : Profile
                                                                     .Select(i => i.Id)
                                                                     .FirstOrDefault()))
             .ForMember(dest => dest.CreatedByUserId, opt => opt.MapFrom(src => src.CreatedById))
-            .ForMember(dest => dest.CommentCount, opt => opt.MapFrom(src => src.Comments!.Select(c => c.Comment).Count()))
+            // Counted in SQL (PrintService.LoadSummaryRowsAsync): the comments are not loaded, and
+            // mapping the missing collection here reported 0 for every print.
+            .ForMember(dest => dest.CommentCount, opt => opt.Ignore())
             // Mapped in memory after the query (PrintService loads each row's Filament), so the
             // shared rule runs as compiled code: each row resolved in whichever measure it
             // carries. The actual and estimated sums each read only their own side.

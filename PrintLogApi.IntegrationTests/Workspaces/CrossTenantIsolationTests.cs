@@ -404,6 +404,8 @@ public class CrossTenantIsolationTests(CustomWebApplicationFactory factory) : IC
         const string Nothing = "999999";
         switch (parameter.ToLowerInvariant())
         {
+            case "projectid":
+                return (Victim(v.ProjectId), true);
             case "id":
                 return controller switch
                 {

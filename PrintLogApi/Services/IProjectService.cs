@@ -40,7 +40,21 @@ public interface IProjectService
         CancellationToken ct);
 
     Task<PagedList<ProjectSummaryDto>> GetProjectSummariesAsync(int pageNumber, int pageSize, long workspaceId, string? search = null, Project.ProjectStatus? status = null, string sortBy = "updatedDate");
+
+    /// <summary>
+    /// The same projects in the same order as <see cref="GetProjectSummariesAsync"/>, by name only:
+    /// it reads none of their prints, which the summaries' totals are worked out from.
+    /// </summary>
+    Task<PagedList<ProjectLookupDto>> GetProjectLookupAsync(
+        PagedRequest paging, long workspaceId, string? search, Project.ProjectStatus? status, string sortBy, CancellationToken cancellationToken);
+
     Task<Project?> GetProjectByIdAsync(Guid id);
+
+    /// <summary>
+    /// The project's own row, untracked, with no images or prints: enough to decide who may change
+    /// it. Mapping it to a DTO would report no prints and no images.
+    /// </summary>
+    Task<Project?> GetProjectForAccessCheckAsync(Guid id);
 
     /// <summary>
     /// Ids of every project whose view status is <see cref="Project.PubliclyListedViewStatus"/>,

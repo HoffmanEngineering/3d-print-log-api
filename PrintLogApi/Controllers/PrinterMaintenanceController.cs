@@ -21,7 +21,6 @@ namespace PrintLogApi.Controllers;
 public class PrinterMaintenanceController(
     IPrinterMaintenanceService printerMaintenanceService,
     IMapper mapper,
-    IPrinterService printerService,
     IWorkspaceContext workspaceContext,
     IWorkspaceAccess workspaceAccess) : ControllerBase
 {
@@ -144,7 +143,7 @@ public class PrinterMaintenanceController(
             return Forbid();
         }
 
-        var printer = await printerService.getPrinterById(maintenanceDto.PrinterId);
+        var printer = await printerMaintenanceService.GetTargetPrinter(maintenanceDto.PrinterId);
 
         // Return if the caller cannot manage the printer the entry moves to.
         // Null-forgiven: an unknown PrinterId already threw here before nullable analysis

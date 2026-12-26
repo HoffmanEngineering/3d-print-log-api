@@ -20,7 +20,7 @@ The `/mcp` server has **two** tool classes, split by scope. Both are creator-onl
 
 A tool = a **contract record** + an **ownership-scoped service method** + a **thin tool method** +
 **integration tests through /mcp**. Copy the nearest existing tool; this skill is the checklist and
-the gotchas. `CLAUDE.md` holds the endpoint-level authorization topology.
+the gotchas. `docs/agents/mcp.md` holds the endpoint-level authorization topology.
 
 ## Steps (both kinds)
 
@@ -61,7 +61,8 @@ the gotchas. `CLAUDE.md` holds the endpoint-level authorization topology.
    targets are `Guid?`, so a target written to the wrong one still compiles — the count is the only
    thing that catches it.
 5. **Echo everything settable in the result.** A write-only agent cannot call the read tools at all,
-   and most entities have no `get_x`, so the echo is the ONLY way a caller can confirm what it wrote.
+   and projects and feedback have no `get_x`, so the echo may be the only way a caller can confirm
+   what it wrote.
 6. **Validate before mutating**, so a rejected write leaves the entity untouched.
 7. **Invalidate `ICacheVersionService` after commit** — unless the entity appears in no cached
    response (feedback), where invalidating is pure cost.
@@ -102,7 +103,7 @@ the gotchas. `CLAUDE.md` holds the endpoint-level authorization topology.
   **not maintained** — using it reports 0/understated grams for real prints.
 - **JWT test hang:** the local-signing test factory MUST set `ConfigurationManager = null` on the
   bearer options, or every test does a ~30s OIDC-metadata DNS timeout. (See
-  `CustomWebApplicationFactory` and the note in `CLAUDE.md`.)
+  `CustomWebApplicationFactory` and the note in `docs/agents/testing.md`.)
 - **Tool name is snake_case** of the method: `SearchPrints` → `"search_prints"`.
 - **CallToolAsync args:** pass `new Dictionary<string, object> { ["x"] = … }` — the parameter is
   `IReadOnlyDictionary`, so `new() { … }` won't compile. Enum/`Guid`/`DateTimeOffset` args
@@ -187,5 +188,5 @@ result below zero or above original capacity, and any material with no capacity 
 ## Verify
 
 ```bash
-dotnet test PrintLogApi.IntegrationTests --filter Mcp --verbosity quiet
+dotnet test --verbosity quiet -- --filter-namespace "PrintLogApi.IntegrationTests.Mcp*"
 ```

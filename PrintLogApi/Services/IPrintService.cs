@@ -82,6 +82,13 @@ public interface IPrintService
     Task<Print?> GetPrintById(long id);
 
     /// <summary>
+    /// The print's own row and its printer, untracked, or null when the print does not exist.
+    /// Enough to decide who may see or change it, without its images, comments, usage and spools.
+    /// Those navigations are null.
+    /// </summary>
+    Task<Print?> GetPrintForAccessCheck(long id);
+
+    /// <summary>
     /// The two users who may edit a print, read untracked without loading the print graph, or
     /// null when the print does not exist.
     /// </summary>

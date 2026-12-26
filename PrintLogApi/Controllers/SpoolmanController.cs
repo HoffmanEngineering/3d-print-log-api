@@ -203,7 +203,8 @@ public class SpoolmanController(
             return Message(StatusCodes.Status400BadRequest, "use_weight and use_length must be numbers.");
         }
 
-        if ((await InventoryAsync()).Spools.FirstOrDefault(s => s.Id == id) is not { } spool)
+        var inventory = await InventoryAsync();
+        if (inventory.Spools.FirstOrDefault(s => s.Id == id) is not { } spool)
         {
             return Message(StatusCodes.Status404NotFound, $"No spool with ID {id} found.");
         }
@@ -222,14 +223,9 @@ public class SpoolmanController(
         var userId = UserId();
         telemetry.GetMetric("Spoolman_UseMm", "userId").TrackValue(millimetres, userId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-        // The wire id is the spool number; the inventory carries no filament id. Null only if the
-        // filament was deleted after the cached inventory was read, and then there is nothing to record.
-        var workspaceId = (await workspaceContext.GetCallerAsync(HttpContext.RequestAborted))!.ActiveWorkspaceId;
-        var filamentId = await context.Filaments.AsNoTracking()
-            .Where(f => f.WorkspaceId == workspaceId && f.SpoolNumber == id)
-            .Select(f => (Guid?)f.Id)
-            .FirstOrDefaultAsync(HttpContext.RequestAborted);
-        if (filamentId is { } filament)
+        // The wire id is the spool number. The cached inventory maps it to the filament, which may
+        // have been deleted since; the recorder allows for that.
+        if (inventory.FilamentIds.TryGetValue(id, out var filament))
         {
             var printerId = long.TryParse(User.FindFirst(SpoolmanAuthentication.PrinterIdClaim)?.Value, out var claimed) ? claimed : (long?)null;
             await usage.RecordAsync(userId, printerId, filament, millimetres, HttpContext.RequestAborted);

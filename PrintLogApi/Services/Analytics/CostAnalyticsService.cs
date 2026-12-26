@@ -38,24 +38,74 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
         var previousFilter = PreviousWindow.For(filter, now);
         if (previousFilter is null) return current;
 
-        var previous = await Compute(userId, workspaceId, previousFilter, now, ct);
+        var previous = await PreviousSpend(userId, workspaceId, previousFilter, ct);
 
         // Only the SCALAR tiles carry a delta. A bucket-by-bucket delta on a series is a
         // different chart, not a delta, and the spec asks for tile deltas.
         return current with
         {
-            TotalSpend = current.TotalSpend with { Previous = PreviousWindow.Usable(previous.TotalSpend.Value) },
-            FilamentSpend = current.FilamentSpend with { Previous = PreviousWindow.Usable(previous.FilamentSpend.Value) },
-            ElectricitySpend = current.ElectricitySpend with { Previous = PreviousWindow.Usable(previous.ElectricitySpend.Value) },
-            MaintenanceSpend = current.MaintenanceSpend with { Previous = PreviousWindow.Usable(previous.MaintenanceSpend.Value) },
-            CostOfFailure = current.CostOfFailure with { Previous = PreviousWindow.Usable(previous.CostOfFailure.Value) },
+            TotalSpend = current.TotalSpend with { Previous = PreviousWindow.Usable(previous.Total) },
+            FilamentSpend = current.FilamentSpend with { Previous = PreviousWindow.Usable(previous.Filament) },
+            ElectricitySpend = current.ElectricitySpend with { Previous = PreviousWindow.Usable(previous.Electricity) },
+            MaintenanceSpend = current.MaintenanceSpend with { Previous = PreviousWindow.Usable(previous.Maintenance) },
+            CostOfFailure = current.CostOfFailure with { Previous = PreviousWindow.Usable(previous.Failures) },
         };
+    }
+
+    /// <summary>The tab's five money tiles for one window. Null means nothing could be priced.</summary>
+    private sealed record Spend(
+        decimal? Total, decimal? Filament, decimal? Electricity, decimal? Maintenance, decimal? Failures)
+    {
+        public static readonly Spend Unknown = new(null, null, null, null, null);
+    }
+
+    /// <summary>
+    /// The previous window's tiles, and nothing else: its charts, groups, extremes and coverage
+    /// are never shown, so they are not queried.
+    /// </summary>
+    private async Task<Spend> PreviousSpend(
+        long userId, long workspaceId, AnalyticsFilter filter, CancellationToken ct)
+    {
+        filter.TryResolveTimeZone(out var zone);
+
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            context.Prints.AsNoTracking(), workspaceId, filter, filter.FromDate, filter.ToDate);
+
+        var projection = await AnalyticsCostProjection.Project(context, userId, workspaceId, scoped, ct);
+        if (projection.RowCapExceeded) return Spend.Unknown;
+
+        // The coverage is thrown away; only the current window's is shown.
+        var maintenance = await LoadMaintenance(
+            workspaceId, filter, zone ?? TimeZoneInfo.Utc, new CoverageBuilder("prints"), ct);
+        return SpendOf(projection.Prints, maintenance);
+    }
+
+    /// <summary>Shared by both windows, so a tile and its delta can never follow different rules.</summary>
+    private static Spend SpendOf(
+        IReadOnlyList<CostedPrint> prints,
+        IReadOnlyList<(long PrinterId, DateOnly Date, DateTimeOffset Instant, decimal Cost)> maintenance)
+    {
+        var filament = Sum(prints.Select(p => p.FilamentCost));
+        var electricity = Sum(prints.Select(p => p.ElectricityCost));
+        var maintenanceSpend = maintenance.Count == 0
+            ? (decimal?)null
+            : maintenance.Sum(m => m.Cost);
+
+        var total = filament is null && electricity is null && maintenanceSpend is null
+            ? (decimal?)null
+            : (filament ?? 0m) + (electricity ?? 0m) + (maintenanceSpend ?? 0m);
+
+        var failures = Sum(prints
+            .Where(p => p.Status == Print.PrintStatus.Failed || p.Status == Print.PrintStatus.Cancelled)
+            .Select(p => p.Total));
+
+        return new Spend(total, filament, electricity, maintenanceSpend, failures);
     }
 
     /// <param name="now">
     /// The caller's single clock read. A filter with no ToDate means "up to now", so this is
-    /// what closes the window — it is a parameter rather than a field read so that the two
-    /// computations behind one response cannot disagree about when "now" was.
+    /// what closes the window — it is a parameter rather than a field read so that nothing
+    /// behind one response can disagree about when "now" was.
     /// </param>
     private async Task<CostsResponse> Compute(
         long userId, long workspaceId, AnalyticsFilter filter, DateTimeOffset now, CancellationToken ct)
@@ -84,24 +134,14 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
             coverage.Exclude(reason, count);
         coverage.Counted = projection.Prints.Count(p => p.Total.HasValue);
 
-        var filamentSpend = Sum(projection.Prints.Select(p => p.FilamentCost));
-        var electricitySpend = Sum(projection.Prints.Select(p => p.ElectricityCost));
-
         var maintenance = await LoadMaintenance(workspaceId, filter, zone, coverage, ct);
-        var maintenanceSpend = maintenance.Count == 0
-            ? (decimal?)null
-            : maintenance.Sum(m => m.Cost);
+        var (total, filamentSpend, electricitySpend, maintenanceSpend, failureTotal) =
+            SpendOf(projection.Prints, maintenance);
 
-        var total = filamentSpend is null && electricitySpend is null && maintenanceSpend is null
-            ? (decimal?)null
-            : (filamentSpend ?? 0m) + (electricitySpend ?? 0m) + (maintenanceSpend ?? 0m);
-
-        var failureTotal = Sum(projection.Prints
-            .Where(p => p.Status == Print.PrintStatus.Failed || p.Status == Print.PrintStatus.Cancelled)
-            .Select(p => p.Total));
-
-        var byMaterialType = await ByFilamentAttribute(workspaceId, scoped, projection, byBrand: false, ct);
-        var byBrand = await ByFilamentAttribute(workspaceId, scoped, projection, byBrand: true, ct);
+        // Both groupings come from ONE read of the usage rows: they differ only in the key.
+        var costedRows = await LoadCostedRows(workspaceId, scoped, projection, ct);
+        var byMaterialType = GroupCosts(costedRows, r => r.MaterialType);
+        var byBrand = GroupCosts(costedRows, r => r.Brand);
 
         var costCoverage = coverage.Build();
 
@@ -222,19 +262,22 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
             .ToList();
     }
 
+    /// <summary>One priced usage row, with the spool attributes the Costs tab groups by.</summary>
+    private sealed record CostedRow(long PrintId, string? MaterialType, string? Brand, decimal Cost);
+
     /// <summary>
-    /// Cost attributed to a spool ATTRIBUTE (material type, brand). This is a different grain
+    /// Every usage row of the workspace's own spools that has a cost. This is a different grain
     /// from the print-level totals — a print using PLA and PETG splits between them — so
-    /// these deliberately do not have to sum to FilamentSpend when rows were excluded.
+    /// the groups built from it deliberately do not have to sum to FilamentSpend when rows
+    /// were excluded.
     /// </summary>
-    private async Task<IReadOnlyList<CostGroup>> ByFilamentAttribute(
-        long workspaceId, IQueryable<Print> scoped, CostProjection projection,
-        bool byBrand, CancellationToken ct)
+    private async Task<IReadOnlyList<CostedRow>> LoadCostedRows(
+        long workspaceId, IQueryable<Print> scoped, CostProjection projection, CancellationToken ct)
     {
         // `scoped` IS the projection's population — AnalyticsCostProjection.Project reads it
         // unfiltered — so re-filtering by the projected ids would only add a 20 000-parameter
         // IN clause for no change in the result set.
-        if (projection.Prints.Count == 0) return Array.Empty<CostGroup>();
+        if (projection.Prints.Count == 0) return Array.Empty<CostedRow>();
 
         // Flattened with the result selector and filtered OUTSIDE the SelectMany, not with a
         // Where inside it. The inner-filter form is a correlated subquery, which needs SQL
@@ -264,14 +307,12 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
             })
             .ToListAsync(ct);
 
-        var groups = rows
+        return rows
             .Select(r => new
             {
-                // The key is chosen HERE, in memory. A delegate over the entity cannot be
-                // applied inside the EF projection above, and a nullable-delegate trick
-                // silently grouped both calls by MaterialType.
-                Key = (byBrand ? r.Brand : r.MaterialType) ?? "Unknown",
                 r.PrintId,
+                r.MaterialType,
+                r.Brand,
                 // One row at a time, through the SAME calculator every other figure uses.
                 Cost = PrintCostCalculator.FilamentCost(
                     new[]
@@ -285,16 +326,23 @@ public sealed class CostAnalyticsService(PrintLogContext context, TimeProvider t
                     projection.Inputs).Amount,
             })
             .Where(x => x.Cost.HasValue)
+            .Select(x => new CostedRow(x.PrintId, x.MaterialType, x.Brand, x.Cost!.Value))
             .ToList();
+    }
 
-        return groups
-            .GroupBy(x => x.Key)
+    /// <param name="key">
+    /// Applied in memory, to rows already read. It cannot be a delegate over the entity inside
+    /// the EF projection.
+    /// </param>
+    private static IReadOnlyList<CostGroup> GroupCosts(
+        IReadOnlyList<CostedRow> rows, Func<CostedRow, string?> key) =>
+        rows
+            .GroupBy(r => key(r) ?? "Unknown")
             .Select(g => new CostGroup(
-                g.Key, g.Key, g.Sum(x => x.Cost!.Value), g.Select(x => x.PrintId).Distinct().Count()))
+                g.Key, g.Key, g.Sum(x => x.Cost), g.Select(x => x.PrintId).Distinct().Count()))
             .OrderByDescending(g => g.Amount).ThenBy(g => g.Key)
             .Take(MaxCostGroups)
             .ToList();
-    }
 
     private async Task<IReadOnlyList<(long PrinterId, DateOnly Date, DateTimeOffset Instant, decimal Cost)>> LoadMaintenance(
         long workspaceId, AnalyticsFilter filter, TimeZoneInfo zone,

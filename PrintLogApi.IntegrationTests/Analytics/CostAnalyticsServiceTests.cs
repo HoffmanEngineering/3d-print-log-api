@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PrintLogApi.IntegrationTests.Workspaces;
+using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
@@ -150,5 +151,77 @@ public class CostAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplication
         // Null is acceptable only when nothing in range has a knowable cost.
         if (overview.Tiles.TotalCost.Value.HasValue)
             Assert.NotNull(overview.Highlights.PriciestPrint);
+    }
+
+    [Fact]
+    public async Task GetCosts_SplitsTheSameRowsByTypeAndByBrand()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+
+        var user = new User { OAuthUserId = $"auth0|cost-groups-{Guid.NewGuid():N}" };
+        db.Users.Add(user);
+        await db.SaveChangesAsync(ct);
+        var printer = new Printer { Name = "Cost groups", UserId = user.Id, IsActive = true };
+        db.Printers.Add(printer);
+
+        // 1 kg at 20, so a gram is 0.02. Two types and two brands that cross over: neither
+        // grouping can be mistaken for the other.
+        Filament Spool(string? type, string? brand) => new()
+        {
+            Id = Guid.NewGuid(),
+            DisplayName = $"{type} {brand}",
+            MaterialType = type,
+            Brand = brand,
+            PurchasePriceValue = "20",
+            InitialNominalWeightMg = 1_000_000,
+            MaterialDensityGramPerCubicCm = 1.24,
+            DiameterMm = 1.75,
+            Source = Filament.SourceMeasurement.Weight,
+            CreatedById = user.Id,
+            UpdatedById = user.Id,
+        };
+        var plaAcme = Spool("PLA", "Acme");
+        var plaGlobex = Spool("PLA", "Globex");
+        var petgAcme = Spool("PETG", "Acme");
+        var unlabelled = Spool("PETG", null);
+        db.Filaments.AddRange(plaAcme, plaGlobex, petgAcme, unlabelled);
+        await db.SaveChangesAsync(ct);
+
+        PrintFilament Use(Filament spool, int grams) => new()
+        {
+            FilamentId = spool.Id,
+            AmountMg = grams * 1000,
+            Source = PrintFilament.SourceMeasurement.Weight,
+            EstimatedSource = PrintFilament.SourceMeasurement.Weight,
+        };
+        Print NewPrint(params PrintFilament[] usage) => new()
+        {
+            Title = "Cost groups",
+            PrinterId = printer.Id,
+            Status = Print.PrintStatus.Success,
+            StartDate = DateTimeOffset.UtcNow.AddDays(-1),
+            CreatedById = user.Id,
+            UpdatedById = user.Id,
+            FilamentUsage = usage,
+        };
+        db.Prints.AddRange(
+            NewPrint(Use(plaAcme, 100), Use(petgAcme, 50)),
+            NewPrint(Use(plaGlobex, 200)),
+            NewPrint(Use(unlabelled, 10)));
+        await db.SaveChangesAsync(ct);
+
+        var filter = new AnalyticsFilter { TimeZone = "UTC" };
+        filter.Normalize();
+        var response = await scope.ServiceProvider.GetRequiredService<ICostAnalyticsService>()
+            .GetCosts(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, filter, ct);
+
+        Assert.Equal(
+            [("PLA", 6.0m, 2), ("PETG", 1.2m, 2)],
+            response.ByMaterialType.Select(g => (g.Key, decimal.Round(g.Amount, 6), g.PrintCount)));
+        Assert.Equal(
+            [("Globex", 4.0m, 1), ("Acme", 3.0m, 1), ("Unknown", 0.2m, 1)],
+            response.ByBrand.Select(g => (g.Key, decimal.Round(g.Amount, 6), g.PrintCount)));
     }
 }

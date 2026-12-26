@@ -41,13 +41,6 @@ jobs:
       - name: Build
         run: dotnet build --no-restore --configuration Release
 
-      # Polling file watchers: the test hosts otherwise exhaust the runner's 128 inotify instances
-      # (see the Test step in ci.yml).
-      - name: Test
-        run: dotnet test --no-build --configuration Release --verbosity normal
-        env:
-          DOTNET_USE_POLLING_FILE_WATCHER: 'true'
-
       - name: Publish app
         run: dotnet publish PrintLogApi/PrintLogApi.csproj --configuration Release --output ./publish
 
@@ -56,6 +49,21 @@ jobs:
         with:
           name: app
           path: ./publish
+
+  # The efbundle the deploy job runs against production, built beside the app rather than after it:
+  # `dotnet ef migrations bundle` compiles the project again for linux-x64 and shares nothing with
+  # the app's own build.
+  migrations-bundle:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
 
       # Restores dotnet-ef from dotnet-tools.json, which pins it to the same version as the EF Core
       # packages. This step previously ran `dotnet tool install --global dotnet-ef`, which ignores
@@ -80,6 +88,39 @@ jobs:
         with:
           name: migrations-bundle
           path: ./efbundle
+
+  # The suite has to have passed on this commit before a deploy. CI on main already runs it there,
+  # so this waits for that run beside the build, and runs the suite itself only when CI did not
+  # pass (canceled by a newer push, or failed).
+  test:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check whether CI passed on this commit
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/ci-passed.sh "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Setup .NET
+        if: steps.ci.outputs.passed != 'true'
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # Polling file watchers: the test hosts otherwise exhaust the runner's 128 inotify instances
+      # (see the Test step in ci.yml).
+      - name: Test
+        if: steps.ci.outputs.passed != 'true'
+        run: dotnet test --configuration Release --verbosity normal
+        env:
+          DOTNET_USE_POLLING_FILE_WATCHER: 'true'
 
   # The migration script a production reviewer reads before approving. Its own job, not a step in
   # build, because it needs production SQL: the Azure login that opens the firewall for this runner
@@ -192,7 +233,7 @@ jobs:
 
   deploy:
     if: github.event_name == 'push'
-    needs: [build, migration-script]
+    needs: [build, migrations-bundle, test, migration-script]
     runs-on: ubuntu-latest
     # Requires manual approval — configure required reviewers in repo Settings → Environments → production
     # Reviewers receive a GitHub notification and can review the migration-script artifact before approving

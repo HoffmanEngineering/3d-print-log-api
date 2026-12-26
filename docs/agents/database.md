@@ -1,6 +1,6 @@
 # Database, background jobs and migrations
 
-The two rules every migration follows (auto-applied only in Development and E2ETesting;
+The two rules every migration follows (auto-applied except in Production and IntegrationTesting;
 backwards compatible, additive only) are in AGENTS.md, Database. This file has the rest.
 
 ## Database

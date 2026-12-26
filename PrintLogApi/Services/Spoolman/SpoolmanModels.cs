@@ -95,7 +95,10 @@ public sealed record SpoolmanSpool(
 [ImmutableObject(true)]
 public sealed record SpoolmanInventory(
     [property: JsonPropertyName("spools")] IReadOnlyList<SpoolmanSpool> Spools,
-    [property: JsonPropertyName("vendors")] IReadOnlyList<SpoolmanVendor> Vendors);
+    [property: JsonPropertyName("vendors")] IReadOnlyList<SpoolmanVendor> Vendors,
+    // The Filament.Id behind each spool number, for /use. Beside the spools rather than on them,
+    // because SpoolmanSpool is written to the wire as is.
+    [property: JsonPropertyName("filament_ids")] IReadOnlyDictionary<int, Guid> FilamentIds);
 
 public sealed record SpoolmanInfo(
     [property: JsonPropertyName("version")] string Version,

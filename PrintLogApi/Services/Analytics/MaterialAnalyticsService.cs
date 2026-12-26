@@ -203,13 +203,12 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
         // measure its two halves against two different instants.
         var now = timeProvider.GetUtcNow();
 
-        var current = await Compute(userId, workspaceId, filter, now, includeAdjustments: true, ct);
+        var current = await Compute(userId, workspaceId, filter, now, ct);
 
         var previousFilter = PreviousWindow.For(filter, now);
         if (previousFilter is null) return current;
 
-        // Only its waste figures are read, and those are prints alone.
-        var previous = await Compute(userId, workspaceId, previousFilter, now, includeAdjustments: false, ct);
+        var (previousGrams, previousCost) = await PreviousWaste(userId, workspaceId, previousFilter, ct);
 
         // The two waste figures are this tab's scalar tiles. Burn rate and runway are
         // deliberately excluded: both already describe a trailing window, so a delta against
@@ -218,25 +217,42 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
         {
             WasteGrams = current.WasteGrams with
             {
-                Previous = PreviousWindow.Usable(previous.WasteGrams.Value),
+                Previous = PreviousWindow.Usable(previousGrams),
             },
             WasteCost = current.WasteCost with
             {
-                Previous = PreviousWindow.Usable(previous.WasteCost.Value),
+                Previous = PreviousWindow.Usable(previousCost),
             },
         };
     }
 
+    /// <summary>
+    /// The previous window's two waste figures, which are all the tab shows of it: no usage rows,
+    /// adjustments, groups, series or spools. Null when the window is over the row cap, as its
+    /// tiles would be.
+    /// </summary>
+    private async Task<(double? Grams, decimal? Cost)> PreviousWaste(
+        long userId, long workspaceId, AnalyticsFilter filter, CancellationToken ct)
+    {
+        var scoped = AnalyticsQueryScope.ForWorkspace(
+            context.Prints.AsNoTracking(), workspaceId, filter, filter.FromDate, filter.ToDate);
+
+        var stats = await StatsQuery(scoped).FirstOrDefaultAsync(ct) ?? MaterialScopeStats.Empty;
+        if (stats.UsageRows > AnalyticsService.MaxSeriesRows) return (null, null);
+
+        // The coverage is thrown away; only the current window's is shown.
+        var inputs = await AnalyticsCostProjection.LoadInputs(context, userId, ct);
+        var (grams, cost, _) = await Waste(userId, workspaceId, scoped, inputs, new CoverageBuilder("prints"), ct);
+        return (grams.Value, cost.Value);
+    }
+
     /// <param name="now">
     /// The caller's single clock read. A filter with no ToDate means "up to now", so this is
-    /// what closes the window — it is a parameter rather than a field read so that the two
-    /// computations behind one response cannot disagree about when "now" was.
-    /// </param>
-    /// <param name="includeAdjustments">
-    /// False for the previous window, whose waste figures are all that is read from it.
+    /// what closes the window — it is a parameter rather than a field read so that nothing
+    /// behind one response can disagree about when "now" was.
     /// </param>
     private async Task<MaterialsResponse> Compute(
-        long userId, long workspaceId, AnalyticsFilter filter, DateTimeOffset now, bool includeAdjustments, CancellationToken ct)
+        long userId, long workspaceId, AnalyticsFilter filter, DateTimeOffset now, CancellationToken ct)
     {
         // `now` is the caller's single clock read (see the entry point above). The burn-rate
         // window Runway measures is anchored to the same instant the series ends at, so a
@@ -271,7 +287,7 @@ public sealed class MaterialAnalyticsService(PrintLogContext context, TimeProvid
 
         // Adjustment rows share the row budget with usage rows: both are materialized here.
         var adjustments = Array.Empty<AdjustmentRow>() as IReadOnlyList<AdjustmentRow>;
-        if (includeAdjustments && AdjustmentsApply(filter))
+        if (AdjustmentsApply(filter))
         {
             var budget = AnalyticsService.MaxSeriesRows - stats.UsageRows;
             var loaded = await AdjustmentsQuery(context.FilamentAdjustments.AsNoTracking(), workspaceId, filter)

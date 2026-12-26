@@ -18,6 +18,7 @@ public static class AchievementServiceCollectionExtensions
         services.AddScoped<IAchievementEvaluator, AchievementEvaluator>();
         services.AddScoped<IAchievementQueryService, AchievementQueryService>();
         services.AddSingleton<AchievementRarityService>();
+        services.AddSingleton<MyAchievementsCache>();
 
         // Singletons: the interceptors are attached to every PrintLogContext, and the tracker's
         // per-context state must be the same instance across all of them.
