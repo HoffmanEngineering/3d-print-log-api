@@ -37,7 +37,7 @@ public sealed class AccuracyAnalyticsService(PrintLogContext context, TimeProvid
         var previousFilter = PreviousWindow.For(filter, now);
         if (previousFilter is null) return current;
 
-        var previous = await Compute(userId, previousFilter, now, ct);
+        var (previousTime, previousMaterial) = await PreviousMedians(userId, previousFilter, ct);
 
         // Only the SCALAR medians carry a delta. The scatter, the trend and the per-group
         // rows are not tiles, and a per-bucket delta is a different chart.
@@ -45,11 +45,11 @@ public sealed class AccuracyAnalyticsService(PrintLogContext context, TimeProvid
         {
             TimeAccuracyMedian = current.TimeAccuracyMedian with
             {
-                Previous = PreviousWindow.Usable(previous.TimeAccuracyMedian.Value),
+                Previous = PreviousWindow.Usable(previousTime),
             },
             MaterialAccuracyMedian = current.MaterialAccuracyMedian with
             {
-                Previous = PreviousWindow.Usable(previous.MaterialAccuracyMedian.Value),
+                Previous = PreviousWindow.Usable(previousMaterial),
             },
         };
     }
@@ -79,58 +79,10 @@ public sealed class AccuracyAnalyticsService(PrintLogContext context, TimeProvid
             return Empty(filter, granularity, coverage.Build());
         }
 
-        // Accuracy needs the actual and estimated columns SEPARATELY, so this is one of the
-        // few places that must not use MaterialMgExpr — that expression resolves between
-        // them, which is exactly the comparison being made here.
-        var rows = (await scoped
-            .Select(p => new
-            {
-                PrintId = p.Id,
-                p.PrinterId,
-                // Owner-scoped, exactly as BuildHighlights and AnalyticsCostProjection are:
-                // this projection reads a printer's NAME, make and model, so an unowned
-                // reference would surface another user's machine — and its id — as a group
-                // label the caller can click through on.
-                PrinterOwned = p.Printer.UserId == userId,
-                PrinterName = p.Printer.UserId == userId
-                    ? (p.Printer.Name ?? (p.Printer.Make + " " + p.Printer.Model))
-                    : null,
-                p.StartDate,
-                EstimatedSeconds = p.EstimatedPrintTimeInSeconds ?? 0,
-                ActualSeconds = p.PrintTimeInSeconds ?? 0,
-                // The rows PLUS the "other filament" scalars. Those two columns are a
-                // genuine actual/estimate pair on the print itself (PrintProfile keeps them
-                // parallel for exactly this reason), so omitting them would silently shrink
-                // the material sample and bias it toward spool-tracked prints.
-                //
-                // A row whose actual is the slicer's estimate (printlog-bridge#82) is left out
-                // of BOTH sides, so a print's measured rows still compare like with like and a
-                // print with only estimated rows has no sample at all, exactly as a print with
-                // no estimate has none.
-                EstimatedMg = (long)p.FilamentUsage!.Sum(pf =>
-                    !pf.ActualIsEstimate && pf.EstimatedAmountMg.HasValue && pf.EstimatedAmountMg > 0 ? pf.EstimatedAmountMg.Value : 0)
-                    + (p.EstimatedFilamentUsageMg.HasValue && p.EstimatedFilamentUsageMg > 0
-                        ? p.EstimatedFilamentUsageMg.Value : 0),
-                ActualMg = (long)p.FilamentUsage!.Sum(pf =>
-                    !pf.ActualIsEstimate && pf.AmountMg.HasValue && pf.AmountMg > 0 ? pf.AmountMg.Value : 0)
-                    + (p.FilamentUsageMg.HasValue && p.FilamentUsageMg > 0
-                        ? p.FilamentUsageMg.Value : 0),
-            })
-            .ToListAsync(ct))
-            .Select(r => new Row(
-                r.PrintId, r.PrinterId, r.PrinterOwned, r.PrinterName, r.StartDate,
-                r.EstimatedSeconds, r.ActualSeconds, r.EstimatedMg, r.ActualMg))
-            .ToList();
+        var rows = await LoadRows(userId, scoped, ct);
 
-        var timeSamples = rows
-            .Select(r => new AccuracySample(r.EstimatedSeconds, r.ActualSeconds))
-            .ToList();
-        var materialSamples = rows
-            .Select(r => new AccuracySample(r.EstimatedMg, r.ActualMg))
-            .ToList();
-
-        var time = AccuracyStats.Analyze(timeSamples, suppressSmallSamples: false);
-        var material = AccuracyStats.Analyze(materialSamples, suppressSmallSamples: false);
+        var time = MedianOf(rows, TimeSample);
+        var material = MedianOf(rows, MaterialSample);
 
         // The response-level record describes the PRINTS this endpoint examined, and nothing
         // finer. Time and material are different populations with different sample sizes, so
@@ -180,12 +132,84 @@ public sealed class AccuracyAnalyticsService(PrintLogContext context, TimeProvid
             new Metric(material.MedianRatio, null,
                 new CoverageBuilder("prints") { Counted = material.SampleSize, Total = rows.Count }
                     .Exclude(ExclusionReason.OutlierExcluded, material.OutliersExcluded).Build()),
-            AccuracyStats.Bin(timeSamples, ScatterBins),
+            AccuracyStats.Bin(rows.Select(TimeSample), ScatterBins),
             byPrinter,
             byMaterial,
             BiasTrend(rows, filter, zone, granularity, now),
             Callouts(byPrinter, "time").Concat(Callouts(byMaterial, "material")).ToList(),
             coverage.Build());
+    }
+
+    private static AccuracySample TimeSample(Row r) => new(r.EstimatedSeconds, r.ActualSeconds);
+
+    private static AccuracySample MaterialSample(Row r) => new(r.EstimatedMg, r.ActualMg);
+
+    /// <summary>A headline median, by the one rule both windows follow.</summary>
+    private static AccuracyResult MedianOf(IEnumerable<Row> rows, Func<Row, AccuracySample> sample) =>
+        AccuracyStats.Analyze(rows.Select(sample), suppressSmallSamples: false);
+
+    /// <summary>
+    /// The previous window's two medians, and nothing else: its scatter, trend, groups and
+    /// callouts are never shown, so the by-material read is not made for it. Null when the
+    /// window is over the row cap, as its tiles would be.
+    /// </summary>
+    private async Task<(double? Time, double? Material)> PreviousMedians(
+        long userId, AnalyticsFilter filter, CancellationToken ct)
+    {
+        var scoped = AnalyticsQueryScope.Scope(
+            context.Prints.AsNoTracking(), userId, filter, filter.FromDate, filter.ToDate);
+
+        if (await scoped.CountAsync(ct) > AnalyticsService.MaxSeriesRows) return (null, null);
+
+        var rows = await LoadRows(userId, scoped, ct);
+        return (MedianOf(rows, TimeSample).MedianRatio, MedianOf(rows, MaterialSample).MedianRatio);
+    }
+
+    private static async Task<List<Row>> LoadRows(
+        long userId, IQueryable<Print> scoped, CancellationToken ct)
+    {
+        // Accuracy needs the actual and estimated columns SEPARATELY, so this is one of the
+        // few places that must not use MaterialMgExpr — that expression resolves between
+        // them, which is exactly the comparison being made here.
+        return (await scoped
+            .Select(p => new
+            {
+                PrintId = p.Id,
+                p.PrinterId,
+                // Owner-scoped, exactly as BuildHighlights and AnalyticsCostProjection are:
+                // this projection reads a printer's NAME, make and model, so an unowned
+                // reference would surface another user's machine — and its id — as a group
+                // label the caller can click through on.
+                PrinterOwned = p.Printer.UserId == userId,
+                PrinterName = p.Printer.UserId == userId
+                    ? (p.Printer.Name ?? (p.Printer.Make + " " + p.Printer.Model))
+                    : null,
+                p.StartDate,
+                EstimatedSeconds = p.EstimatedPrintTimeInSeconds ?? 0,
+                ActualSeconds = p.PrintTimeInSeconds ?? 0,
+                // The rows PLUS the "other filament" scalars. Those two columns are a
+                // genuine actual/estimate pair on the print itself (PrintProfile keeps them
+                // parallel for exactly this reason), so omitting them would silently shrink
+                // the material sample and bias it toward spool-tracked prints.
+                //
+                // A row whose actual is the slicer's estimate (printlog-bridge#82) is left out
+                // of BOTH sides, so a print's measured rows still compare like with like and a
+                // print with only estimated rows has no sample at all, exactly as a print with
+                // no estimate has none.
+                EstimatedMg = (long)p.FilamentUsage!.Sum(pf =>
+                    !pf.ActualIsEstimate && pf.EstimatedAmountMg.HasValue && pf.EstimatedAmountMg > 0 ? pf.EstimatedAmountMg.Value : 0)
+                    + (p.EstimatedFilamentUsageMg.HasValue && p.EstimatedFilamentUsageMg > 0
+                        ? p.EstimatedFilamentUsageMg.Value : 0),
+                ActualMg = (long)p.FilamentUsage!.Sum(pf =>
+                    !pf.ActualIsEstimate && pf.AmountMg.HasValue && pf.AmountMg > 0 ? pf.AmountMg.Value : 0)
+                    + (p.FilamentUsageMg.HasValue && p.FilamentUsageMg > 0
+                        ? p.FilamentUsageMg.Value : 0),
+            })
+            .ToListAsync(ct))
+            .Select(r => new Row(
+                r.PrintId, r.PrinterId, r.PrinterOwned, r.PrinterName, r.StartDate,
+                r.EstimatedSeconds, r.ActualSeconds, r.EstimatedMg, r.ActualMg))
+            .ToList();
     }
 
     private static IReadOnlyList<AccuracyGroup> GroupAccuracy(
