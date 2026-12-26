@@ -16,6 +16,11 @@ reads prints, their usage rows, projects and spools (density and diameter resolv
 those writes must bump the version, as they already do for the summaries. A test that seeds any of
 them straight into the database must bump it too (`ProjectDateSeedHelpers` does).
 
+**`GET /api/achievements/me` is kept for five minutes** (`MyAchievementsCache`). Its key carries the
+user's version and one of its own, which `AchievementPassRunner` renews after every triggered pass:
+a comment on someone's print or a profile edit can earn a badge without bumping the user's version.
+A test that seeds through a suppressed context and then reads it again must bump the user's version.
+
 ### HybridCache for compute-on-miss, IMemoryCache for counters (#68)
 
 Everything that computes a value on a miss goes through `HybridCache.GetOrCreateAsync`, for

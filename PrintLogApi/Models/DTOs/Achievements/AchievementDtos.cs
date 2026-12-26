@@ -1,4 +1,5 @@
-﻿using PrintLogApi.Achievements;
+﻿using System.ComponentModel;
+using PrintLogApi.Achievements;
 
 namespace PrintLogApi.Models.DTOs.Achievements;
 
@@ -26,6 +27,7 @@ public sealed record MyAchievementFamilyDto(string Key, IReadOnlyList<EarnedTier
 public sealed record NextHintDto(string Key, int Tier, string CtaRoute);
 
 /// <param name="RevealedHidden">Full catalog entries for the hidden families this user has earned.</param>
+[ImmutableObject(true)]
 public sealed record MyAchievementsDto(
     int EarnedTierCount,
     int TotalTierCount,

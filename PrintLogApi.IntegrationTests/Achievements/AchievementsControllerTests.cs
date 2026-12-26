@@ -165,6 +165,7 @@ public class AchievementsControllerTests : IClassFixture<CustomWebApplicationFac
         Assert.Equal(new NextHintDto("first-printer", 1, "/printers/new"), (await MeAsync(user)).NextHint);
 
         await AchievementTestData.AddPrinterAsync(db, user);
+        ForgetCached(user);
         Assert.Equal(new NextHintDto("first-material", 1, "/materials/new"), (await MeAsync(user)).NextHint);
     }
 
@@ -175,6 +176,8 @@ public class AchievementsControllerTests : IClassFixture<CustomWebApplicationFac
         using var _ = scope;
         var user = await CaughtUpUserAsync(db);
         var client = _factory.CreateClient();
+        // Read first, so the dismissal has a kept answer to replace.
+        Assert.NotNull((await MeAsync(user, client)).NextHint);
 
         var dismiss = As(user, HttpMethod.Post, "/api/achievements/hint/dismiss");
         dismiss.Content = JsonContent.Create(new { key = "first-printer", tier = 1 });
@@ -265,12 +268,9 @@ public class AchievementsControllerTests : IClassFixture<CustomWebApplicationFac
     [Fact]
     public async Task Me_EvaluatorContextIsSuppressed()
     {
-        var spy = new CapturingEvaluator();
+        var used = new ConcurrentQueue<PrintLogContext>();
         using var factory = _factory.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddScoped<IAchievementEvaluator>(sp =>
-        {
-            spy.Captured.Enqueue(sp.GetRequiredService<PrintLogContext>());
-            return spy;
-        })));
+            new CapturingEvaluator(sp.GetRequiredService<PrintLogContext>(), used))));
         var tracker = factory.Services.GetRequiredService<AchievementTriggerTracker>();
         User user;
         using (var scope = factory.Services.CreateScope())
@@ -282,15 +282,72 @@ public class AchievementsControllerTests : IClassFixture<CustomWebApplicationFac
 
         await MeAsync(user, factory.CreateClient());
 
-        var captured = Assert.Single(spy.Captured);
+        var captured = Assert.Single(used);
         Assert.True(tracker.IsSuppressed(captured));
     }
 
-    private sealed class CapturingEvaluator : IAchievementEvaluator
+    [Fact]
+    public async Task Me_IsWorkedOutOnce_UntilTheUsersDataChanges()
     {
-        public ConcurrentQueue<PrintLogContext> Captured { get; } = new();
+        var (scope, db) = QuietScope();
+        using var _ = scope;
+        var user = await CaughtUpUserAsync(db);
+        var other = await CaughtUpUserAsync(db);
+        Assert.DoesNotContain((await MeAsync(user)).Families, f => f.Key == "first-print" && f.Tiers.Count > 0);
 
-        public Task<EvaluationResult> EvaluateAsync(long userId, AchievementTrigger triggers, EvaluationMode mode, CancellationToken ct = default) =>
-            Task.FromResult(EvaluationResult.Empty);
+        // A quiet write raises no trigger and changes no version, so it shows only when the
+        // answer is worked out again.
+        await AchievementTestData.AddPrintAsync(db, user);
+        Assert.DoesNotContain((await MeAsync(user)).Families, f => f.Key == "first-print" && f.Tiers.Count > 0);
+
+        // Someone else's change is not this user's.
+        ForgetCached(other);
+        Assert.DoesNotContain((await MeAsync(user)).Families, f => f.Key == "first-print" && f.Tiers.Count > 0);
+
+        ForgetCached(user);
+        Assert.Contains((await MeAsync(user)).Families, f => f.Key == "first-print" && f.Tiers.Count == 1);
+    }
+
+    [Fact]
+    public async Task Me_ShowsAGrantAsSoonAsTheSaveThatEarnedItReturns()
+    {
+        var (scope, db) = QuietScope();
+        using var _ = scope;
+        var user = await CaughtUpUserAsync(db);
+        Assert.DoesNotContain((await MeAsync(user)).Families, f => f.Key == "first-printer" && f.Tiers.Count > 0);
+
+        // An ordinary save, which runs a pass. Nothing here bumps the user's cache version, as
+        // for a comment someone leaves on the user's print.
+        using var writing = _factory.Services.CreateScope();
+        await AchievementTestData.AddPrinterAsync(writing.ServiceProvider.GetRequiredService<PrintLogContext>(), user);
+
+        Assert.Contains((await MeAsync(user)).Families, f => f.Key == "first-printer" && f.Tiers.Count == 1);
+    }
+
+    [Fact]
+    public async Task Me_IsNeverAnotherUsersAnswer()
+    {
+        var (scope, db) = QuietScope();
+        using var _ = scope;
+        var user = await CaughtUpUserAsync(db);
+        var other = await CaughtUpUserAsync(db);
+        await AchievementTestData.AddPrintAsync(db, user);
+
+        Assert.True((await MeAsync(user)).EarnedTierCount > 0);
+        Assert.Equal(0, (await MeAsync(other)).EarnedTierCount);
+    }
+
+    /// <summary>What every controller write does. A quiet scope bypasses it.</summary>
+    private void ForgetCached(User user) =>
+        _factory.Services.GetRequiredService<PrintLogApi.Services.ICacheVersionService>().InvalidateUserCache(user.Id);
+
+    /// <summary>Records the context of each pass that runs, not of every evaluator built.</summary>
+    private sealed class CapturingEvaluator(PrintLogContext db, ConcurrentQueue<PrintLogContext> used) : IAchievementEvaluator
+    {
+        public Task<EvaluationResult> EvaluateAsync(long userId, AchievementTrigger triggers, EvaluationMode mode, CancellationToken ct = default)
+        {
+            used.Enqueue(db);
+            return Task.FromResult(EvaluationResult.Empty);
+        }
     }
 }
