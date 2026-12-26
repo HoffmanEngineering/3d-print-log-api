@@ -56,7 +56,7 @@ public class PrintersControllerTests : IClassFixture<CustomWebApplicationFactory
 
         // Act
         var response = await _httpClient.SendAsync(request, TestContext.Current.CancellationToken);
-        var model = (await response.Content.ReadFromJsonAsync<PagedList<PrinterSummaryWithFilamentDto>>(cancellationToken: TestContext.Current.CancellationToken))!;
+        var model = (await response.Content.ReadFromJsonAsync<PagedList<PrinterSummarySimpleDto>>(cancellationToken: TestContext.Current.CancellationToken))!;
 
         // Assert
         Assert.NotNull(model);
@@ -74,7 +74,7 @@ public class PrintersControllerTests : IClassFixture<CustomWebApplicationFactory
 
         // Act
         var response = await _httpClient.SendAsync(request, TestContext.Current.CancellationToken);
-        var model = (await response.Content.ReadFromJsonAsync<PagedList<PrinterSummaryWithFilamentDto>>(cancellationToken: TestContext.Current.CancellationToken))!;
+        var model = (await response.Content.ReadFromJsonAsync<PagedList<PrinterSummarySimpleDto>>(cancellationToken: TestContext.Current.CancellationToken))!;
 
         // Assert
         Assert.NotNull(model);
@@ -101,7 +101,7 @@ public class PrintersControllerTests : IClassFixture<CustomWebApplicationFactory
 
         // Act
         var response = await _httpClient.SendAsync(request, TestContext.Current.CancellationToken);
-        var model = (await response.Content.ReadFromJsonAsync<PagedList<PrinterSummaryWithFilamentDto>>(cancellationToken: TestContext.Current.CancellationToken))!;
+        var model = (await response.Content.ReadFromJsonAsync<PagedList<PrinterSummarySimpleDto>>(cancellationToken: TestContext.Current.CancellationToken))!;
 
         // Assert
         Assert.NotNull(model);
@@ -119,7 +119,7 @@ public class PrintersControllerTests : IClassFixture<CustomWebApplicationFactory
 
         // Act
         var response = await _httpClient.SendAsync(request, TestContext.Current.CancellationToken);
-        var model = (await response.Content.ReadFromJsonAsync<PagedList<PrinterSummaryWithFilamentDto>>(cancellationToken: TestContext.Current.CancellationToken))!;
+        var model = (await response.Content.ReadFromJsonAsync<PagedList<PrinterSummarySimpleDto>>(cancellationToken: TestContext.Current.CancellationToken))!;
 
         // Assert
         Assert.NotNull(model);

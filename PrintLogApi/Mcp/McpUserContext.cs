@@ -22,9 +22,6 @@ public static class McpUserContext
     public static Task<WorkspaceCaller> RequireCallerAsync(ClaimsPrincipal user, IWorkspaceCallers callers, CancellationToken ct) =>
         callers.ForUserAsync(RequireUserId(user), activeWorkspaceId: null, ct);
 
-    public static bool IsCreator(long currentUserId, long recordCreatedById) =>
-        currentUserId == recordCreatedById;
-
     /// <summary>
     /// A stable, non-reversible hash of the Auth0 subject for telemetry — never the raw
     /// subject or the internal user id.

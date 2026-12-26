@@ -1,8 +1,5 @@
-﻿using System.Runtime.Serialization;
+﻿namespace PrintLogApi.Exceptions;
 
-namespace PrintLogApi.Exceptions;
-
-[Serializable]
 public class PrinterDoesNotExistException : Exception
 {
     public PrinterDoesNotExistException()
@@ -14,10 +11,6 @@ public class PrinterDoesNotExistException : Exception
     }
 
     public PrinterDoesNotExistException(string message, Exception innerException) : base(message, innerException)
-    {
-    }
-
-    protected PrinterDoesNotExistException(SerializationInfo info, StreamingContext context) : base(info, context)
     {
     }
 }

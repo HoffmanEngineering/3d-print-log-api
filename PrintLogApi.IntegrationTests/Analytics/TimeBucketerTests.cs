@@ -79,18 +79,6 @@ public class TimeBucketerTests
         Assert.All(buckets, b => Assert.Equal(1, b.LocalStart.Day));
     }
 
-    [Fact]
-    public void PreviousWindow_IsTheImmediatelyPrecedingRangeOfEqualLength()
-    {
-        var from = new DateTimeOffset(2026, 7, 1, 0, 0, 0, TimeSpan.Zero);
-        var to = new DateTimeOffset(2026, 7, 31, 0, 0, 0, TimeSpan.Zero);
-
-        var (pFrom, pTo) = TimeBucketer.PreviousWindow(from, to);
-
-        Assert.Equal(from, pTo);
-        Assert.Equal(to - from, pTo - pFrom);
-    }
-
     /// <summary>
     /// The UI sends IANA ids. On .NET 6+ these resolve on Windows only through the ICU/CLDR
     /// mapping: with InvariantGlobalization=true they throw at runtime while every other test

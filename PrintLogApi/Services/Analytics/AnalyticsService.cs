@@ -46,8 +46,8 @@ public sealed class AnalyticsService(PrintLogContext context, TimeProvider timeP
         var current = await Aggregate(
             userId, filter, filter.FromDate, filter.ToDate, zone, granularity, now, tilesOnly: false, ct);
 
-        // PreviousWindow, not TimeBucketer.PreviousWindow: the latter subtracts a UTC span,
-        // which lands an hour off local midnight whenever the range crosses a DST boundary.
+        // PreviousWindow, never a plain UTC-span subtraction, which lands an hour off local
+        // midnight whenever the range crosses a DST boundary.
         // The other five tabs use this helper, and one screen must not show the same delta
         // computed two ways.
         AggregateResult? previous = null;

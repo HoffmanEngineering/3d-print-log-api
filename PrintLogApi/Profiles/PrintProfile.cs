@@ -106,16 +106,10 @@ public class PrintProfile : Profile
         // "not recorded", so a corrupt negative contributes 0 instead of subtracting.
         // ProjectTo needs expressions, spliced from the shared rule; PrintProfileMaterialTests
         // pins the result.
-        CreateMap<Print, PrintStatistic>()
-            .ForMember(dest => dest.EstimatedFilamentUsageMg, opt => opt.MapFrom(EstimatedMaterialMg))
-            .ForMember(dest => dest.FilamentUsageMg, opt => opt.MapFrom(ActualMaterialMg));
-
         CreateMap<Print, PrintDetailReport>()
             .ForMember(dest => dest.PrinterName, opt => opt.MapFrom(src => src.Printer.Name))
             .ForMember(dest => dest.PrinterMake, opt => opt.MapFrom(src => src.Printer.Make))
             .ForMember(dest => dest.PrinterModel, opt => opt.MapFrom(src => src.Printer.Model))
-            // Same figures as PrintStatistic above, so the CSV export and the stats screen
-            // cannot disagree.
             .ForMember(dest => dest.EstimatedFilamentUsageG, opt => opt.MapFrom(EstimatedMaterialG))
             .ForMember(dest => dest.FilamentUsageG, opt => opt.MapFrom(ActualMaterialG))
             .ForMember(dest => dest.EstimatedFilamentUsageMl, opt => opt.MapFrom(EstimatedMaterialMl))

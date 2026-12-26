@@ -1,8 +1,5 @@
-﻿using System.Runtime.Serialization;
+﻿namespace PrintLogApi.Services;
 
-namespace PrintLogApi.Services;
-
-[Serializable]
 internal class PrinterIsInUseException : Exception
 {
     public PrinterIsInUseException()
@@ -14,10 +11,6 @@ internal class PrinterIsInUseException : Exception
     }
 
     public PrinterIsInUseException(string message, Exception innerException) : base(message, innerException)
-    {
-    }
-
-    protected PrinterIsInUseException(SerializationInfo info, StreamingContext context) : base(info, context)
     {
     }
 }

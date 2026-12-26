@@ -245,30 +245,6 @@ public class SubscriptionService : ISubscriptionService
         });
     }
 
-    public async Task CancelSubscriptionImmediately(long userId)
-    {
-        var subscription = await _context.Subscriptions
-            .Where(s => s.UserId == userId && s.Status == SubscriptionStatus.Active)
-            .SingleOrDefaultAsync();
-
-        if (subscription == null || string.IsNullOrEmpty(subscription.StripeSubscriptionId))
-            return;
-
-        var stripeService = new Stripe.SubscriptionService();
-        await stripeService.CancelAsync(subscription.StripeSubscriptionId);
-
-        subscription.Status = SubscriptionStatus.Canceled;
-        subscription.CanceledAt = DateTimeOffset.UtcNow;
-        await _context.SaveChangesAsync();
-
-        await ApplySpoolmanTierBestEffort(subscription.UserId);
-
-        _telemetry.TrackEvent("Subscription_CanceledImmediately", new Dictionary<string, string>
-        {
-            { "userId", userId.ToString() }
-        });
-    }
-
     public async Task ResumeSubscription(long userId)
     {
         var subscription = await _context.Subscriptions

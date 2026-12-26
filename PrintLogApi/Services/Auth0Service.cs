@@ -21,15 +21,6 @@ public class Auth0Service(
     private string ManagementBaseUrl => $"https://{configuration["Auth0Management:Domain"]}/api/v2";
 
     /// <summary>
-    ///   Gets an access token needed to interact with the Auth0 Management Apis
-    /// </summary>
-    public async Task<string> GetManagementApiBearerToken()
-    {
-        var token = await GetCachedAccessTokenAsync(CancellationToken.None);
-        return $"Bearer {token}";
-    }
-
-    /// <summary>
     /// Deliberately still on IMemoryCache with a hand-rolled lock, and NOT on HybridCache —
     /// #68 listed this as a conversion candidate and the code disagrees, for two reasons.
     ///

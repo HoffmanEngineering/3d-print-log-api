@@ -781,8 +781,6 @@ public class UserDeletionServiceTests
         public Task<SpoolmanCredential> ResolveAsync(string secretHash, CancellationToken ct) => Task.FromResult(SpoolmanCredential.Unknown);
 
         public Task InvalidateAsync(IEnumerable<string> secretHashes) => Task.CompletedTask;
-
-        public Task InvalidateConnectionsAsync(PrintLogContext context, IEnumerable<Guid> connectionIds) => Task.CompletedTask;
     }
 
     private static bool IsDeleteFrom(string command, string tableName)
@@ -847,11 +845,6 @@ public class UserDeletionServiceTests
             }
 
             return Task.CompletedTask;
-        }
-
-        public Task<string> GetManagementApiBearerToken()
-        {
-            return Task.FromResult("test-token");
         }
 
         public Task<string?> GetUserEmail(string oauthUserId, System.Threading.CancellationToken ct)
