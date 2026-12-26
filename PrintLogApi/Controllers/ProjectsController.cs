@@ -40,6 +40,34 @@ public class ProjectsController(
         return Ok(result);
     }
 
+    /// <summary>List the current user's projects by name, for a picker.</summary>
+    /// <remarks>
+    /// The same projects, filters and order as `GET /api/Projects`, without the totals, dates and
+    /// images, which take reading every print in each project to work out.
+    /// </remarks>
+    /// <param name="paging">The page to return.</param>
+    /// <param name="search">Keeps projects whose name or reference contains this.</param>
+    /// <param name="status">Keeps projects with this status.</param>
+    /// <param name="sortBy">`updatedDate` or `createdDate`, newest first.</param>
+    /// <response code="200">The matching projects.</response>
+    /// <response code="401">Returned if the user is not authenticated.</response>
+    [HttpGet("lookup")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<PagedList<ProjectLookupDto>>> GetProjectLookup(
+        [FromQuery] PagedRequest paging,
+        [FromQuery] string? search = null,
+        [FromQuery] Project.ProjectStatus? status = null,
+        [FromQuery] string sortBy = "updatedDate")
+    {
+        var userId = User.GetUserId();
+        if (!userId.HasValue)
+            return Unauthorized();
+
+        return await projectService.GetProjectLookupAsync(
+            paging, userId.Value, search, status, sortBy, HttpContext.RequestAborted);
+    }
+
     /// <summary>
     /// Returns the ids of every Public project, for the UI's deploy-time sitemap.
     /// </summary>
