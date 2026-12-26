@@ -634,4 +634,82 @@ public class UserSettingsControllerTests : IClassFixture<CustomWebApplicationFac
     }
 
     #endregion
+
+    #region Cached summaries
+
+    /// <summary>A user of the test's own, so no other test's writes move the version.</summary>
+    private async Task<User> OwnUserAsync()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+        var user = new User { OAuthUserId = $"auth0|settings-{Guid.NewGuid():N}", DisplayName = "Settings" };
+        db.Users.Add(user);
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return user;
+    }
+
+    /// <summary>Creates the setting, then changes it, and says whether each save cleared the cache.</summary>
+    private async Task<(bool OnCreate, bool OnUpdate)> SavesClearTheCacheAsync(int settingTypeId, string first, string second)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            // The electricity types come from a migration, which the test schema does not run.
+            var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
+            if (!await db.UserSettingTypes.AnyAsync(t => t.Id == settingTypeId, ct))
+            {
+                db.UserSettingTypes.Add(new UserSettingType { Id = settingTypeId, Name = $"SettingType{settingTypeId}" });
+                await db.SaveChangesAsync(ct);
+            }
+        }
+        var user = await OwnUserAsync();
+        var versions = _factory.Services.GetRequiredService<PrintLogApi.Services.ICacheVersionService>();
+        var before = versions.GetUserCacheVersion(user.Id);
+
+        var create = CreateAuthenticatedRequest(HttpMethod.Post, "/api/Users/me/user-settings", user.OAuthUserId);
+        create.Content = JsonContent.Create(new { userSettingTypeId = settingTypeId, value = first });
+        var created = await _httpClient.SendAsync(create, ct);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<UserSettingDto>(JsonOptions, ct))!.Id;
+        var afterCreate = versions.GetUserCacheVersion(user.Id);
+
+        var update = CreateAuthenticatedRequest(HttpMethod.Put, "/api/Users/me/user-settings", user.OAuthUserId);
+        update.Content = JsonContent.Create(new { id, value = second });
+        var updated = await _httpClient.SendAsync(update, ct);
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        Assert.Equal(second, (await updated.Content.ReadFromJsonAsync<UserSettingDto>(JsonOptions, ct))!.Value);
+
+        return (before != afterCreate, afterCreate != versions.GetUserCacheVersion(user.Id));
+    }
+
+    [Theory]
+    [InlineData(2, "12", "13")] // Prints_LastSelectedPrinterId, saved with every new print
+    [InlineData(3, "true", "false")] // Prints_LastSelectedAllowComments
+    [InlineData(27, "1.40.0", "1.41.0")] // ReleaseNotes_LastShownVersion
+    [InlineData(24, "true", "false")] // Email_MonthlyRecap
+    public async Task ASettingNothingCachedReads_KeepsTheCachedSummaries(int settingTypeId, string first, string second)
+    {
+        Assert.Equal((false, false), await SavesClearTheCacheAsync(settingTypeId, first, second));
+    }
+
+    [Theory]
+    [InlineData(5, "USD", "EUR")] // Currency_Name: every cached cost
+    [InlineData(8, "20", "25")] // Filaments_DefaultPrice
+    [InlineData(12, "0.15", "0.30")] // Electricity_KwhRate
+    [InlineData(13, "120", "150")] // Electricity_DefaultWattageW
+    [InlineData(20, "America/Chicago", "Europe/Paris")] // General_TimeZone: the sync snapshot's day
+    public async Task ASettingBehindACachedFigure_ClearsTheCachedSummaries(int settingTypeId, string first, string second)
+    {
+        Assert.Equal((true, true), await SavesClearTheCacheAsync(settingTypeId, first, second));
+    }
+
+    [Fact]
+    public async Task ASettingNobodyClassified_ClearsTheCachedSummaries()
+    {
+        var type = EnsureUserSettingTypeExists("NewSettingNobodyClassified");
+
+        Assert.Equal((true, true), await SavesClearTheCacheAsync(type, "a", "b"));
+    }
+
+    #endregion
 }
