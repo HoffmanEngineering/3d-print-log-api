@@ -529,7 +529,8 @@ public class PrintsController(
             return BadRequest("ID in route does not match body.");
         }
 
-        var existingPrint = await printService.GetPrintById(id);
+        // Who may edit it, only: UpdatePrint loads what it changes.
+        var existingPrint = await printService.GetPrintForAccessCheck(id);
 
         if (existingPrint == null)
         {
@@ -941,7 +942,8 @@ public class PrintsController(
     public async Task<ActionResult<PrintDetailDTO>> UpdatePrintStatus(long id, PrintStatus newStatus)
     {
 
-        var existingPrint = await printService.GetPrintById(id);
+        // Who may edit it, only: the service loads the print that is changed and returned.
+        var existingPrint = await printService.GetPrintForAccessCheck(id);
 
         if (existingPrint == null)
         {
@@ -966,7 +968,7 @@ public class PrintsController(
             // created, and that user's cached summary list has to notice.
             InvalidateAffectedUserCaches(userId.Value, existingPrint.CreatedById, existingPrint.Printer.UserId);
 
-            return CreatedAtAction("GetPrintById", new { id = existingPrint.Id }, mapper.Map<PrintDetailDTO>(existingPrint));
+            return CreatedAtAction("GetPrintById", new { id = existingPrint.Id }, mapper.Map<PrintDetailDTO>(updatedPrint));
         }
         catch (DoesNotExistException)
         {
@@ -1407,9 +1409,9 @@ public class PrintsController(
             return Unauthorized();
         }
 
-        var print = await printService.GetPrintById(printId);
+        var print = await printService.GetPrintForAccessCheck(printId);
 
-        if (print == null || !print.Images!.Any(i => i.Id == imageId))
+        if (print == null || !await context.PrintImages.AnyAsync(i => i.Id == imageId && i.PrintId == printId))
         {
             return NotFound();
         }
