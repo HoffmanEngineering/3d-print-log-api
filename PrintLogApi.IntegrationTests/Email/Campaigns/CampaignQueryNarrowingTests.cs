@@ -300,7 +300,7 @@ public class CampaignQueryNarrowingTests(CustomWebApplicationFactory factory) : 
     public void PrinterSilent_CandidateQueryHasTheShapeSqlServerAccepts()
     {
         using var context = new PrintLogContext(new DbContextOptionsBuilder<PrintLogContext>()
-            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;")
+            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;", sql => sql.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel))
             .Options);
         var now = new DateTime(2026, 11, 20, 15, 0, 0, DateTimeKind.Utc);
 

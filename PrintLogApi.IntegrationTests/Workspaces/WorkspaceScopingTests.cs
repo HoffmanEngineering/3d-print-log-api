@@ -63,7 +63,7 @@ public class WorkspaceScopingTests(CustomWebApplicationFactory factory) : IClass
     public void InWorkspaces_TranslatesOnSqlServer()
     {
         using var context = new PrintLogContext(new DbContextOptionsBuilder<PrintLogContext>()
-            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;")
+            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;", sql => sql.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel))
             .Options);
         IReadOnlyCollection<long> ids = [1, 2, 3];
 

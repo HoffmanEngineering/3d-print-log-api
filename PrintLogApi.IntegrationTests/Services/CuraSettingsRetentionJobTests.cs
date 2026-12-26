@@ -174,7 +174,7 @@ public class CuraSettingsRetentionSqlServerTranslationTests
     {
         var capture = new CaptureWithoutServer();
         await using var context = new PrintLogContext(new DbContextOptionsBuilder<PrintLogContext>()
-            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;")
+            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;", sql => sql.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel))
             .AddInterceptors(capture)
             .Options);
 
@@ -183,7 +183,8 @@ public class CuraSettingsRetentionSqlServerTranslationTests
 
         var sql = capture.Sql;
         Assert.NotNull(sql);
-        Assert.StartsWith("DELETE", sql.TrimStart(), StringComparison.Ordinal);
+        // EF Core 11 puts "SET NOCOUNT OFF;" in front of the statement.
+        Assert.Contains("DELETE FROM", sql, StringComparison.Ordinal);
         Assert.Contains("[PrintId] IS NULL", sql, StringComparison.Ordinal);
         Assert.Contains("[CreatedDate] <", sql, StringComparison.Ordinal);
         Assert.Contains("TOP(", sql, StringComparison.Ordinal);
