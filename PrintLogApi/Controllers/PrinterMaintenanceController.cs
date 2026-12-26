@@ -19,8 +19,7 @@ namespace PrintLogApi.Controllers;
 [Authorize]
 public class PrinterMaintenanceController(
     IPrinterMaintenanceService printerMaintenanceService,
-    IMapper mapper,
-    IPrinterService printerService) : ControllerBase
+    IMapper mapper) : ControllerBase
 {
     /// <summary>
     /// Gets a Paged Result of printer maintenance entries
@@ -137,7 +136,7 @@ public class PrinterMaintenanceController(
             return Forbid();
         }
 
-        var printer = await printerService.getPrinterById(maintenanceDto.PrinterId);
+        var printer = await printerMaintenanceService.GetTargetPrinter(maintenanceDto.PrinterId);
 
         // Return if the printer does not belong to the user making the request.
         // Null-forgiven: an unknown PrinterId already threw here before nullable analysis
