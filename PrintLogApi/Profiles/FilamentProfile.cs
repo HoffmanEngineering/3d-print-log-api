@@ -10,6 +10,9 @@ using PrintLogApi.SpoolTags;
 
 namespace PrintLogApi.Profiles;
 
+/// <summary>What <see cref="FilamentProfile.DetailFigures"/> reads: milligrams left (null when untracked), milligrams used by prints, and distinct prints.</summary>
+public sealed record SpoolFigures(long? RemainingMg, long UsedMg, int PrintCount);
+
 public class FilamentProfile : Profile
 {
     /// <summary>
@@ -177,6 +180,19 @@ public class FilamentProfile : Profile
         ExpressionSplice.Inline<Filament, Func<PrintFilament, bool>, int>(
             (f, counts) => f.PrintFilaments!.Where(counts).Select(p => p.PrintId).Distinct().Count(),
             SpoolOwnership.UsageRowCounts);
+
+    /// <summary>
+    /// The three figures <see cref="FilamentDetailDto"/> derives from a spool's prints, as one
+    /// projection. <see cref="FilamentService.HydrateUsageFiguresAsync"/> runs it in SQL, so a
+    /// spool used by hundreds of prints is not loaded with all of them to add them up. The same
+    /// expressions the in-memory map uses, so the two cannot disagree.
+    /// </summary>
+    public static readonly Expression<Func<Filament, SpoolFigures>> DetailFigures =
+        ExpressionSplice.With<Filament, long?, long, int, SpoolFigures>(
+            (f, remaining, used, prints) => new SpoolFigures(remaining, used, prints),
+            RemainingMg,
+            UsedMg,
+            PrintCount);
 
     /// <summary>
     /// A tag as the detail page reports it. Stored JSON that no longer reads (a hand edit, an old

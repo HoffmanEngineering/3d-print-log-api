@@ -10,6 +10,7 @@ using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.DTOs.SpoolTags;
 using PrintLogApi.Models.SortEnums;
+using PrintLogApi.Profiles;
 using PrintLogApi.SpoolTags;
 using static PrintLogApi.Services.MeasurementUtilities;
 
@@ -1350,6 +1351,32 @@ public class FilamentService(
         await HydrateImageUrlsAsync(page.Items);
 
         return page;
+    }
+
+    public Task<Filament?> GetFilamentWithoutPrints(Guid id) =>
+        context.Filaments
+            .AsNoTracking()
+            .Where(f => f.Id == id)
+            .Include(f => f.FilamentAdjustments)
+            .Include(f => f.Tags)
+            .AsSplitQuery()
+            .SingleOrDefaultAsync();
+
+    public async Task<bool> HydrateUsageFiguresAsync(FilamentDetailDto dto, CancellationToken ct = default)
+    {
+        var figures = await context.Filaments
+            .Where(f => f.Id == dto.Id)
+            .Select(FilamentProfile.DetailFigures)
+            .SingleOrDefaultAsync(ct);
+        if (figures is null)
+        {
+            return false;
+        }
+
+        dto.FilamentRemaining = figures.RemainingMg;
+        dto.TotalUsedMg = figures.UsedMg;
+        dto.PrintCount = figures.PrintCount;
+        return true;
     }
 
     public async Task<Filament?> GetFilamentById(Guid id)
