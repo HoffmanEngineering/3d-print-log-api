@@ -1,5 +1,6 @@
 ﻿using System.Globalization;
 using CsvHelper;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
 using Xunit;
@@ -115,7 +116,7 @@ public class PrintCsvFormulaEscapingTests(CustomWebApplicationFactory factory)
         using var scope = factory.Services.CreateScope();
         var printService = scope.ServiceProvider.GetRequiredService<IPrintService>();
         await using var destination = new MemoryStream();
-        await printService.WritePrintReportAsCsvForUser(userId, destination, Ct);
+        await printService.WritePrintReportAsCsvForWorkspace(TestCallers.For(scope.ServiceProvider, userId).PersonalWorkspaceId, destination, Ct);
 
         destination.Position = 0;
         using var reader = new StreamReader(destination);

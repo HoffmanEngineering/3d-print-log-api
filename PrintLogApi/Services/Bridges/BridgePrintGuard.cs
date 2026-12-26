@@ -201,11 +201,12 @@ public sealed class BridgePrintGuard(PrintLogContext context, TimeProvider clock
             ? null
             : new ExternalPair(ExternalPrintIds.NormalizeSource(source), ExternalPrintIds.NormalizeId(id));
 
-    /// <summary>The printer's desired entry, when the caller is a bridge of the user's and the printer is the user's. Null otherwise.</summary>
+    /// <summary>The printer's desired entry, when the caller is a bridge of the user's and the printer is in its workspace. Null otherwise.</summary>
     private async Task<Binding?> BindingAsync(long userId, long grantId, long printerId, CancellationToken ct)
     {
+        var workspace = BridgeService.GrantWorkspace(context, grantId);
         var binding = await context.BridgePrinters.AsNoTracking()
-            .Where(p => p.PrinterId == printerId && p.Printer.UserId == userId)
+            .Where(p => p.PrinterId == printerId && workspace.Contains(p.Printer.WorkspaceId))
             .Select(p => new Binding(p.BridgeId, p.Kind, p.MovedAt ?? p.CreatedDate))
             .SingleOrDefaultAsync(ct);
         if (binding is null || !await context.Bridges.AnyAsync(b => b.Id == grantId && b.Grant.UserId == userId, ct))

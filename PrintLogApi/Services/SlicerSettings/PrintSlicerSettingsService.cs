@@ -7,6 +7,7 @@ using PrintLogApi.Achievements;
 using PrintLogApi.Exceptions;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Print;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services.SlicerSettings;
 
@@ -28,7 +29,9 @@ public interface IPrintSlicerSettingsService
 public sealed class PrintSlicerSettingsService(
     PrintLogContext context,
     ICacheVersionService cacheVersionService,
-    TelemetryClient telemetry) : IPrintSlicerSettingsService
+    TelemetryClient telemetry,
+    IWorkspaceCallers workspaceCallers,
+    IWorkspaceAccess workspaceAccess) : IPrintSlicerSettingsService
 {
     private const string ConfigBlockSource = "configBlock";
     private const string MetadataSource = "metadata";
@@ -59,8 +62,8 @@ public sealed class PrintSlicerSettingsService(
         {
             try
             {
-                var result = await Save(printId, parsed, userId, ct);
-                cacheVersionService.InvalidateUserCache(userId);
+                var (result, workspaceId) = await Save(printId, parsed, userId, ct);
+                cacheVersionService.InvalidateResourceCaches(userId, workspaceId);
 
                 telemetry.TrackEvent("PrintSlicerSettings", new Dictionary<string, string>
                 {
@@ -80,12 +83,20 @@ public sealed class PrintSlicerSettingsService(
         }
     }
 
-    private async Task<PrintSlicerSettingsResultDto> Save(long printId, Parsed parsed, long userId, CancellationToken ct)
+    private async Task<(PrintSlicerSettingsResultDto Result, long? WorkspaceId)> Save(long printId, Parsed parsed, long userId, CancellationToken ct)
     {
-        // Creator-only, and a foreign id is the same 404 as a missing one: no existence oracle.
+        // Recording settings edits the print (EditOwnPrint on one's own, EditAnyPrint on any, in
+        // its printer's workspace), and a print the caller cannot edit is the same 404 as a
+        // missing one: no existence oracle.
         var print = await context.Prints
-            .FirstOrDefaultAsync(p => p.Id == printId && p.CreatedById == userId, ct)
+            .Include(p => p.Printer)
+            .FirstOrDefaultAsync(p => p.Id == printId, ct)
             ?? throw new DoesNotExistException();
+        var caller = await workspaceCallers.ForUserAsync(userId, null, ct);
+        if (!workspaceAccess.CanEdit(caller, print.Printer.WorkspaceId, print.CreatedById, WorkspaceAction.EditOwnPrint, WorkspaceAction.EditAnyPrint))
+        {
+            throw new DoesNotExistException();
+        }
 
         // The id only (#309). The row's Settings is up to 512 KiB of nvarchar on a table of about
         // 51 GB, and a resend overwrites it without looking at it, so reading it was pure cost:
@@ -160,7 +171,7 @@ public sealed class PrintSlicerSettingsService(
         print.UpdatedById = userId;
         await context.SaveChangesAsync(ct);
 
-        return new PrintSlicerSettingsResultDto
+        return (new PrintSlicerSettingsResultDto
         {
             PrintId = printId,
             Slicer = slicer,
@@ -171,7 +182,7 @@ public sealed class PrintSlicerSettingsService(
             Replaced = replaced,
             NoteAppended = noteAppended,
             Note = parsed.Note,
-        };
+        }, print.Printer.WorkspaceId);
     }
 
     /// <summary>

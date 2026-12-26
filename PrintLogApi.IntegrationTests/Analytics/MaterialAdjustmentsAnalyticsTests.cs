@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PrintLogApi.IntegrationTests.Services;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
@@ -241,7 +242,7 @@ public abstract class MaterialAdjustmentsAnalyticsTestsBase(CustomWebApplication
 
         using var scope = factory.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<IMaterialAnalyticsService>()
-            .GetMaterials(userId, filter, Ct);
+            .GetMaterials(userId, TestCallers.For(scope.ServiceProvider, userId).PersonalWorkspaceId, filter, Ct);
     }
 
     private static DateOnly Day(int offset) => DateOnly.FromDateTime(WindowStart.AddDays(offset));

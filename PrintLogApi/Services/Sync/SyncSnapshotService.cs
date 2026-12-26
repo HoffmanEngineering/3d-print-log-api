@@ -113,14 +113,14 @@ public sealed class SyncSnapshotService(
         // CachedComputation's scope and HybridCache's token for every factory: see CachedComputation.
         var totals = await cache.GetOrCreateAsync(
             TotalsKey(userId, guid, month),
-            (computation, userId, month),
+            (computation, workspaceId, month),
             static (state, token) => state.computation.RunAsync(
-                (services, innerToken) => LoadTotalsAsync(services.GetRequiredService<PrintLogContext>(), state.userId, state.month, innerToken),
+                (services, innerToken) => LoadTotalsAsync(services.GetRequiredService<PrintLogContext>(), state.workspaceId, state.month, innerToken),
                 token),
             SmallOptions,
             cancellationToken: ct);
 
-        var connections = await LoadConnectionsAsync(context, userId, now, ct);
+        var connections = await LoadConnectionsAsync(context, workspaceId, now, ct);
 
         // The 304 path: the core's hash alone is enough to name the response.
         var knownHash = await cache.GetOrCreateAsync<string?>(
@@ -136,11 +136,11 @@ public sealed class SyncSnapshotService(
 
         var core = await cache.GetOrCreateAsync(
             CoreKey(userId, guid),
-            (computation, cache, userId, guid, webBase: emailOptions.Value.WebBaseUrl?.TrimEnd('/')),
+            (computation, cache, userId, workspaceId, guid, webBase: emailOptions.Value.WebBaseUrl?.TrimEnd('/')),
             static (state, token) => state.computation.RunAsync(
                 async (services, innerToken) =>
                 {
-                    var entry = await LoadCoreAsync(services.GetRequiredService<PrintLogContext>(), state.userId, state.webBase, innerToken);
+                    var entry = await LoadCoreAsync(services.GetRequiredService<PrintLogContext>(), state.workspaceId, state.webBase, innerToken);
                     await state.cache.SetAsync(HashKey(state.userId, state.guid), entry.Hash, SmallOptions, cancellationToken: innerToken);
                     return entry;
                 },
@@ -204,11 +204,11 @@ public sealed class SyncSnapshotService(
     /// Connector health per printer: the freshest bound connection, online until
     /// <see cref="Connection.StaleAfter"/> without a heartbeat, the rule <c>GET /api/Connections</c> uses.
     /// </summary>
-    internal static async Task<Dictionary<long, SyncConnection>> LoadConnectionsAsync(PrintLogContext db, long userId, DateTimeOffset now, CancellationToken ct)
+    internal static async Task<Dictionary<long, SyncConnection>> LoadConnectionsAsync(PrintLogContext db, long workspaceId, DateTimeOffset now, CancellationToken ct)
     {
         var rows = await db.Connections
             .AsNoTracking()
-            .Where(c => c.UserId == userId && c.PrinterId != null)
+            .Where(c => c.WorkspaceId == workspaceId && c.PrinterId != null)
             .Select(c => new { PrinterId = c.PrinterId!.Value, c.Kind, c.LastSeenAt })
             .ToListAsync(ct);
 
@@ -223,19 +223,19 @@ public sealed class SyncSnapshotService(
     }
 
     /// <summary>Prints started in <paramref name="month"/> with their success and failed counts (one grouped statement), and the grams their usage rows took (a second): two statements.</summary>
-    internal static async Task<SyncAccountTotals> LoadTotalsAsync(PrintLogContext db, long userId, SyncMonth month, CancellationToken ct)
+    internal static async Task<SyncAccountTotals> LoadTotalsAsync(PrintLogContext db, long workspaceId, SyncMonth month, CancellationToken ct)
     {
         // One grouped statement: the print count is every group's sum. Success and failed are the two
         // outcomes the sensors split out; canceled and partial are in printCount only.
         var byStatus = await db.Prints
             .AsNoTracking()
-            .Where(p => p.CreatedById == userId && p.StartDate >= month.From && p.StartDate < month.To)
+            .Where(p => p.Printer.WorkspaceId == workspaceId && p.StartDate >= month.From && p.StartDate < month.To)
             .GroupBy(p => p.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToListAsync(ct);
         var monthMg = await db.PrintFilament
             .AsNoTracking()
-            .Where(pf => pf.Print.CreatedById == userId && pf.Print.StartDate >= month.From && pf.Print.StartDate < month.To)
+            .Where(pf => pf.Print.Printer.WorkspaceId == workspaceId && pf.Print.StartDate >= month.From && pf.Print.StartDate < month.To)
             .Select(FilamentProfile.UsageRowMg)
             .SumAsync(ct);
         return new SyncAccountTotals(month.Key, month.ZoneId, byStatus.Sum(o => o.Count), Grams(monthMg),
@@ -248,9 +248,9 @@ public sealed class SyncSnapshotService(
     /// many printers and spools the user has (<c>SyncSnapshotQueryShapeTests</c>), plus a hash of
     /// the result so the response can be named by its content.
     /// </summary>
-    internal static async Task<CoreEntry> LoadCoreAsync(PrintLogContext db, long userId, string? webBase, CancellationToken ct)
+    internal static async Task<CoreEntry> LoadCoreAsync(PrintLogContext db, long workspaceId, string? webBase, CancellationToken ct)
     {
-        var printers = await PrintersQuery(db, userId).ToListAsync(ct);
+        var printers = await PrintersQuery(db, workspaceId).ToListAsync(ct);
 
         // Estimates for the Printing prints, in one statement for all printers (a collection inside
         // the correlated print subquery would not translate to one).
@@ -273,11 +273,11 @@ public sealed class SyncSnapshotService(
 
         var loaded = await db.PrinterFilament
             .AsNoTracking()
-            .Where(pf => pf.UnloadedDateTime == null && pf.Printer.UserId == userId && pf.Filament.CreatedById == userId)
+            .Where(pf => pf.UnloadedDateTime == null && pf.Printer.WorkspaceId == workspaceId && pf.Filament.WorkspaceId == workspaceId)
             .Select(pf => new { pf.Id, pf.PrinterId, pf.FilamentId, pf.Slot, pf.SlotLabel, pf.LoadedDateTime })
             .ToListAsync(ct);
 
-        var spools = (await SpoolsQuery(db, userId).ToListAsync(ct))
+        var spools = (await SpoolsQuery(db, workspaceId).ToListAsync(ct))
             .Select(ToSpool)
             .OrderBy(s => s.SpoolNumber == null)
             .ThenBy(s => s.SpoolNumber)
@@ -339,10 +339,10 @@ public sealed class SyncSnapshotService(
     /// The user's printers with their newest Printing print and newest finished print, all-time print
     /// seconds, and last/open maintenance, as correlated subqueries in one statement. Exposed for the translation tests.
     /// </summary>
-    internal static IQueryable<PrinterRow> PrintersQuery(PrintLogContext db, long userId) =>
+    internal static IQueryable<PrinterRow> PrintersQuery(PrintLogContext db, long workspaceId) =>
         db.Printers
             .AsNoTracking()
-            .Where(p => p.UserId == userId)
+            .Where(p => p.WorkspaceId == workspaceId)
             .Select(p => new PrinterRow
             {
                 Id = p.Id,
@@ -353,7 +353,7 @@ public sealed class SyncSnapshotService(
                 SlotCount = p.SlotCount,
                 // The analytics duration rule (PrinterAnalyticsService): recorded time, else estimate, else 0.
                 PrintSeconds = db.Prints
-                    .Where(pr => pr.PrinterId == p.Id && pr.CreatedById == userId)
+                    .Where(pr => pr.PrinterId == p.Id && pr.Printer.WorkspaceId == workspaceId)
                     .Sum(pr =>
                         (long)(pr.PrintTimeInSeconds.HasValue && pr.PrintTimeInSeconds > 0 ? pr.PrintTimeInSeconds.Value
                         : pr.EstimatedPrintTimeInSeconds.HasValue && pr.EstimatedPrintTimeInSeconds > 0 ? pr.EstimatedPrintTimeInSeconds.Value
@@ -372,7 +372,7 @@ public sealed class SyncSnapshotService(
                     .Select(m => (DateTimeOffset?)m.Date)
                     .FirstOrDefault(),
                 Current = db.Prints
-                    .Where(pr => pr.PrinterId == p.Id && pr.CreatedById == userId && pr.Status == PrintStatus.Printing)
+                    .Where(pr => pr.PrinterId == p.Id && pr.Printer.WorkspaceId == workspaceId && pr.Status == PrintStatus.Printing)
                     .OrderByDescending(pr => pr.StartDate)
                     .ThenByDescending(pr => pr.Id)
                     .Select(pr => new PrintRow
@@ -387,7 +387,7 @@ public sealed class SyncSnapshotService(
                     })
                     .FirstOrDefault(),
                 LastFinished = db.Prints
-                    .Where(pr => pr.PrinterId == p.Id && pr.CreatedById == userId
+                    .Where(pr => pr.PrinterId == p.Id && pr.Printer.WorkspaceId == workspaceId
                         && (pr.Status == PrintStatus.Success || pr.Status == PrintStatus.Failed
                             || pr.Status == PrintStatus.Cancelled || pr.Status == PrintStatus.PartialSuccess))
                     .OrderByDescending(pr => pr.StartDate)
@@ -410,10 +410,10 @@ public sealed class SyncSnapshotService(
     /// the projection, so the SQL computes them exactly as the web app and the Spoolman API do.
     /// Exposed for the translation tests (the correlated sums are the SQL Server 8124 shape).
     /// </summary>
-    internal static IQueryable<SpoolRow> SpoolsQuery(PrintLogContext db, long userId) =>
+    internal static IQueryable<SpoolRow> SpoolsQuery(PrintLogContext db, long workspaceId) =>
         db.Filaments
             .AsNoTracking()
-            .Where(f => f.CreatedById == userId)
+            .Where(f => f.WorkspaceId == workspaceId)
             .Select(SpoolProjection);
 
     private static readonly System.Linq.Expressions.Expression<Func<Filament, SpoolRow>> SpoolProjection =

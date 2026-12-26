@@ -1,17 +1,18 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Mcp;
 using PrintLogApi.Models;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
 public sealed class McpStatisticsService(PrintLogContext context) : IMcpStatisticsService
 {
     public async Task<McpPage<PrinterStatsItem>> GetPrinterStats(
-        long userId, DateTimeOffset? from, DateTimeOffset? to, long? printerId,
+        WorkspaceCaller caller, DateTimeOffset? from, DateTimeOffset? to, long? printerId,
         int page, int pageSize, CancellationToken ct)
     {
         var prints = context.Prints.AsNoTracking()
-            .Where(p => p.CreatedById == userId && p.Printer.UserId == userId);
+            .InWorkspace(caller.ActiveWorkspaceId);
 
         // Omitted range means all-time. Note this excludes undated prints from a ranged query,
         // matching the summary tool's semantics.
@@ -94,10 +95,10 @@ public sealed class McpStatisticsService(PrintLogContext context) : IMcpStatisti
     }
 
     public async Task<PrintSummaryResult> GetPrintSummaryForMcp(
-        long userId, DateTimeOffset? from, DateTimeOffset? to,
+        WorkspaceCaller caller, DateTimeOffset? from, DateTimeOffset? to,
         Print.PrintStatus? status, CancellationToken ct)
     {
-        var owned = context.Prints.AsNoTracking().Where(p => p.CreatedById == userId);
+        var owned = context.Prints.AsNoTracking().InWorkspace(caller.ActiveWorkspaceId);
 
         // An explicit range covers dated prints inside it. All-time covers EVERY print, including
         // undated ones — which is why the undated block below exists to reconcile the two.

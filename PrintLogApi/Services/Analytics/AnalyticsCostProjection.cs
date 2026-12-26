@@ -106,7 +106,7 @@ public static class AnalyticsCostProjection
     /// costing two things against two different reads of the same rate.
     /// </param>
     public static async Task<CostProjection> Project(
-        PrintLogContext context, long userId, IQueryable<Print> scoped, CancellationToken ct,
+        PrintLogContext context, long userId, long workspaceId, IQueryable<Print> scoped, CancellationToken ct,
         CostInputs? inputs = null)
     {
         inputs ??= await LoadInputs(context, userId, ct);
@@ -131,14 +131,14 @@ public static class AnalyticsCostProjection
                     : p.EstimatedPrintTimeInSeconds.HasValue && p.EstimatedPrintTimeInSeconds > 0
                         ? p.EstimatedPrintTimeInSeconds.Value
                         : 0,
-                // Owner-scoped join, NOT just `!= null`. The spec requires every join to
+                // Workspace-scoped join, NOT just `!= null`. The spec requires every join to
                 // carry the tenant predicate, and the shipped ComputeCost omits it — this
                 // lift is the moment to close that gap rather than propagate it into four
                 // more endpoints. A wattage or price read through an unscoped navigation is
                 // a cross-tenant read even when the parent print is correctly scoped.
-                WattageW = p.Printer.UserId == userId ? p.Printer.WattageW : null,
+                WattageW = p.Printer.WorkspaceId == workspaceId ? p.Printer.WattageW : null,
                 Rows = p.FilamentUsage!
-                    .Where(pf => pf.Filament != null && pf.Filament.CreatedById == userId)
+                    .Where(pf => pf.Filament != null && pf.Filament.WorkspaceId == workspaceId)
                     .Select(pf => new
                     {
                         pf.Filament!.PurchasePriceValue,
@@ -170,9 +170,9 @@ public static class AnalyticsCostProjection
 
             var filament = PrintCostCalculator.FilamentCost(rows, inputs);
             var electricity = PrintCostCalculator.ElectricityCost(p.DurationSeconds, p.WattageW, inputs);
-            // A null WattageW from the ownership guard falls through to the user's default
+            // A null WattageW from the workspace guard falls through to the user's default
             // wattage setting, exactly as an unset wattage does — the caller cannot tell the
-            // two apart, which is the point: an unowned printer must be indistinguishable
+            // two apart, which is the point: a printer outside the workspace must be indistinguishable
             // from an absent one.
 
             // Distinct() so one print contributes at most 1 to any reason, which is what makes

@@ -1,11 +1,12 @@
 ﻿using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Models.DTOs.Print;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
 /// <summary>
-/// What a reader who is not a print's creator may see of it: anonymous visitors and other users
+/// What a reader outside a print's workspace may see of it: anonymous visitors and other users
 /// reading a public or unlisted print through <c>GET /api/Prints/{id}</c> or the public branch of
 /// <c>GET /api/Prints/summary</c>.
 /// </summary>
@@ -71,10 +72,11 @@ public static class PrintVisitorRedaction
     };
 
     /// <summary>
-    /// Whether a print's project must be left out for <paramref name="viewerId"/>: the project is
-    /// one they could not open (<c>GET /api/Projects/{id}</c> refuses them), so neither its name
-    /// nor its id, which that refusal would confirm, goes out with the print.
+    /// Whether a print's project must be left out for a viewer: the project is one they could not
+    /// open (<c>GET /api/Projects/{id}</c> refuses them, since it is private and they are not in
+    /// its workspace), so neither its name nor its id, which that refusal would confirm, goes out
+    /// with the print.
     /// </summary>
-    public static bool HidesProject(Project.ProjectViewStatus viewStatus, long projectOwnerId, long? viewerId) =>
-        !Project.IsViewableByNonOwner(viewStatus) && projectOwnerId != viewerId;
+    public static bool HidesProject(Project.ProjectViewStatus viewStatus, long? projectWorkspaceId, WorkspaceCaller? viewer) =>
+        !Project.IsViewableByNonOwner(viewStatus) && !(viewer?.IsMember(projectWorkspaceId) ?? false);
 }

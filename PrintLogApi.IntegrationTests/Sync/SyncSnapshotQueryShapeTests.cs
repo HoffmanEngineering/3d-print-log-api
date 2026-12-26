@@ -1,6 +1,7 @@
 ﻿using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Services.Sync;
 using Xunit;
@@ -98,15 +99,23 @@ public class SyncSnapshotQueryShapeTests(SyncTestFactory factory) : IClassFixtur
         return user.Id;
     }
 
+    /// <summary>The user's personal workspace, which the snapshot reads in Phase 0.</summary>
+    private long WorkspaceOf(long userId)
+    {
+        using var scope = factory.Services.CreateScope();
+        return TestCallers.For(scope.ServiceProvider, userId).PersonalWorkspaceId;
+    }
+
     private async Task<int> MissStatementsAsync(long userId)
     {
+        var workspaceId = WorkspaceOf(userId);
         var (db, recorder, scope) = Recording();
         using (scope)
         await using (db)
         {
             var month = SyncMonth.Containing(SyncTestFactory.Start, SyncZone.Utc);
-            var snapshot = await SyncSnapshotService.LoadCoreAsync(db, userId, null, Ct);
-            await SyncSnapshotService.LoadTotalsAsync(db, userId, month, Ct);
+            var snapshot = await SyncSnapshotService.LoadCoreAsync(db, workspaceId, null, Ct);
+            await SyncSnapshotService.LoadTotalsAsync(db, workspaceId, month, Ct);
             Assert.NotEmpty(snapshot.Printers);
             Assert.All(snapshot.Printers, p => Assert.NotNull(p.CurrentPrint));
             Assert.All(snapshot.Printers, p => Assert.NotNull(p.LastFinishedPrint));
@@ -130,11 +139,12 @@ public class SyncSnapshotQueryShapeTests(SyncTestFactory factory) : IClassFixtur
     public async Task ConnectionOverlay_IsOneStatement()
     {
         var userId = await UserWithAsync(3);
+        var workspaceId = WorkspaceOf(userId);
         var (db, recorder, scope) = Recording();
         using (scope)
         await using (db)
         {
-            await SyncSnapshotService.LoadConnectionsAsync(db, userId, SyncTestFactory.Start, Ct);
+            await SyncSnapshotService.LoadConnectionsAsync(db, workspaceId, SyncTestFactory.Start, Ct);
             Assert.Single(recorder.Commands);
         }
     }

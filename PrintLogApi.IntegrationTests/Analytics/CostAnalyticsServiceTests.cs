@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
@@ -17,7 +18,7 @@ public class CostAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplication
         using var scope = _factory.Services.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<ICostAnalyticsService>();
         filter.Normalize();
-        return await service.GetCosts(Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+        return await service.GetCosts(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
     }
 
     [Fact]
@@ -55,7 +56,7 @@ public class CostAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplication
         var overviewFilter = new AnalyticsFilter { TimeZone = "UTC" };
         overviewFilter.Normalize();
         var overview = await scope.ServiceProvider.GetRequiredService<IAnalyticsService>()
-            .GetOverview(Mcp.McpTestData.MetricsUserId, overviewFilter, CancellationToken.None);
+            .GetOverview(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, overviewFilter, CancellationToken.None);
 
         // /overview's cost tile is filament + electricity. Maintenance is a Costs-tab
         // addition, so it is excluded from the comparison rather than hand-waved.
@@ -145,7 +146,7 @@ public class CostAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplication
         filter.Normalize();
 
         var overview = await scope.ServiceProvider.GetRequiredService<IAnalyticsService>()
-            .GetOverview(Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+            .GetOverview(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
 
         // Null is acceptable only when nothing in range has a knowable cost.
         if (overview.Tiles.TotalCost.Value.HasValue)
@@ -214,7 +215,7 @@ public class CostAnalyticsServiceTests : IClassFixture<Mcp.McpDataWebApplication
         var filter = new AnalyticsFilter { TimeZone = "UTC" };
         filter.Normalize();
         var response = await scope.ServiceProvider.GetRequiredService<ICostAnalyticsService>()
-            .GetCosts(user.Id, filter, ct);
+            .GetCosts(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, filter, ct);
 
         Assert.Equal(
             [("PLA", 6.0m, 2), ("PETG", 1.2m, 2)],

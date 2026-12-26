@@ -81,8 +81,9 @@ public sealed class WebhookSubscriptionService(
         // Validate returns a URL whenever it checked one, which it always does here.
         var url = checkedUrl ?? throw new InvalidOperationException("The URL was not checked.");
 
-        // Webhooks are in the owner's personal workspace until they move to the caller's in the
-        // integrations conversion, and a personal workspace has its owner's plan.
+        // Phase 0 keeps webhooks managed per user, in the owner's personal workspace (which has
+        // its owner's plan); Phase 1b manages them in the active workspace (spec section 7.3).
+        // Delivery already selects them by the event's workspace (WebhookDeliveryProcessor).
         var limit = PlanLimitValues.For(await planLimits.ForUserAsync(userId, ct)).MaxWebhooks;
         if (await context.WebhookSubscriptions.CountAsync(w => w.UserId == userId, ct) >= limit)
         {

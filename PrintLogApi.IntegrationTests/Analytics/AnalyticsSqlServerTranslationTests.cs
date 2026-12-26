@@ -64,7 +64,7 @@ public class AnalyticsSqlServerTranslationTests
     }
 
     /// <summary>
-    /// #231's adjustment rows, with every clause the filter can add: the ownership join through
+    /// #231's adjustment rows, with every clause the filter can add: the workspace join through
     /// the spool, the half-open window on the adjustment's effective date and the spool-id list.
     /// </summary>
     [Fact]
@@ -83,7 +83,7 @@ public class AnalyticsSqlServerTranslationTests
             .ToQueryString();
 
         Assert.Contains("[FilamentAdjustments]", sql);
-        Assert.Contains("[CreatedById]", sql);
+        Assert.Contains("[WorkspaceId] = @workspaceId", sql);
 
         // The window filters on the same fallback date the rows are bucketed by (#256): a CASE
         // over CreatedDate, UpdatedDate and the spool's CreatedDate, not CreatedDate alone.

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Achievements.Metrics;
 using PrintLogApi.IntegrationTests.Spoolman;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Models.DTOs.Filament;
@@ -87,18 +88,18 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
         using (var scope = factory.Services.CreateScope())
         {
             var filaments = scope.ServiceProvider.GetRequiredService<IFilamentService>();
-            var inventory = await filaments.GetMaterialInventoryForMcp(user.Id, 1, 25, null, null, true, Ct);
+            var inventory = await filaments.GetMaterialInventoryForMcp(TestCallers.For(scope.ServiceProvider, user.Id), 1, 25, null, null, true, Ct);
             Assert.Equal(remainingMg / 1000.0, inventory.Items.Single().RemainingGrams!.Value, 3);
 
-            var material = await filaments.GetOwnMaterialDetailForMcp(user.Id, spool.Id, Ct);
+            var material = await filaments.GetOwnMaterialDetailForMcp(TestCallers.For(scope.ServiceProvider, user.Id), spool.Id, Ct);
             Assert.Equal(remainingMg / 1000.0, material.RemainingGrams!.Value, 3);
 
-            var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(user.Id, printerId, Ct);
+            var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(TestCallers.For(scope.ServiceProvider, user.Id), printerId, Ct);
             Assert.Equal(remainingMg / 1000.0, mcpPrinter.LoadedFilaments.Single().RemainingGrams!.Value, 3);
 
             // Analytics: the Materials tab's top spools.
             var materials = await scope.ServiceProvider.GetRequiredService<IMaterialAnalyticsService>()
-                .GetMaterials(user.Id, new AnalyticsFilter { TimeZone = "UTC" }, Ct);
+                .GetMaterials(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, new AnalyticsFilter { TimeZone = "UTC" }, Ct);
             Assert.Equal(remainingMg, materials.TopSpools.Single().RemainingMg);
         }
 
@@ -149,22 +150,22 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
         using (var scope = factory.Services.CreateScope())
         {
             var filaments = scope.ServiceProvider.GetRequiredService<IFilamentService>();
-            var inventory = await filaments.GetMaterialInventoryForMcp(user.Id, 1, 25, null, null, true, Ct);
+            var inventory = await filaments.GetMaterialInventoryForMcp(TestCallers.For(scope.ServiceProvider, user.Id), 1, 25, null, null, true, Ct);
             Assert.Null(inventory.Items.Single().RemainingGrams);
 
-            var material = await filaments.GetOwnMaterialDetailForMcp(user.Id, spool.Id, Ct);
+            var material = await filaments.GetOwnMaterialDetailForMcp(TestCallers.For(scope.ServiceProvider, user.Id), spool.Id, Ct);
             Assert.Null(material.RemainingGrams);
             Assert.False(material.HasNominalCapacity);
 
-            var found = await filaments.FindMaterialForMcp(user.Id, "PLA", null, 1, Ct);
+            var found = await filaments.FindMaterialForMcp(TestCallers.For(scope.ServiceProvider, user.Id), "PLA", null, 1, Ct);
             Assert.Empty(found.Groups);
 
-            var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(user.Id, printerId, Ct);
+            var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(TestCallers.For(scope.ServiceProvider, user.Id), printerId, Ct);
             Assert.Null(mcpPrinter.LoadedFilaments.Single().RemainingGrams);
 
             // Analytics: the Materials tab's top spools.
             var materials = await scope.ServiceProvider.GetRequiredService<IMaterialAnalyticsService>()
-                .GetMaterials(user.Id, new AnalyticsFilter { TimeZone = "UTC" }, Ct);
+                .GetMaterials(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, new AnalyticsFilter { TimeZone = "UTC" }, Ct);
             Assert.All(materials.TopSpools.Where(s => s.FilamentId == spool.Id.ToString()), s => Assert.Null(s.RemainingMg));
         }
 
@@ -228,14 +229,14 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
         using (var scope = factory.Services.CreateScope())
         {
             var filaments = scope.ServiceProvider.GetRequiredService<IFilamentService>();
-            var inventory = await filaments.GetMaterialInventoryForMcp(user.Id, 1, 25, null, null, true, Ct);
+            var inventory = await filaments.GetMaterialInventoryForMcp(TestCallers.For(scope.ServiceProvider, user.Id), 1, 25, null, null, true, Ct);
             Assert.Equal(remainingMg / 1000.0, inventory.Items.Single().RemainingGrams!.Value, 3);
 
-            var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(user.Id, printerId, Ct);
+            var mcpPrinter = await scope.ServiceProvider.GetRequiredService<IPrinterService>().GetPrinterForMcp(TestCallers.For(scope.ServiceProvider, user.Id), printerId, Ct);
             Assert.Equal(remainingMg / 1000.0, mcpPrinter.LoadedFilaments.Single().RemainingGrams!.Value, 3);
 
             var materials = await scope.ServiceProvider.GetRequiredService<IMaterialAnalyticsService>()
-                .GetMaterials(user.Id, new AnalyticsFilter { TimeZone = "UTC" }, Ct);
+                .GetMaterials(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, new AnalyticsFilter { TimeZone = "UTC" }, Ct);
             Assert.Equal(remainingMg, materials.TopSpools.Single().RemainingMg);
         }
 
@@ -388,28 +389,28 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
 
             // Analytics: the overview tile counts every row; the Printers and Activity tabs only
             // rows with no spool or the user's own (PrintMetrics.OwnedMaterialMgExpr).
-            var overview = await sp.GetRequiredService<IAnalyticsService>().GetOverview(user.Id, window, Ct);
+            var overview = await sp.GetRequiredService<IAnalyticsService>().GetOverview(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, window, Ct);
             Assert.Equal(everythingMg / 1000.0, overview.Tiles.FilamentGrams.Value!.Value, 3);
 
-            var printers = await sp.GetRequiredService<IPrinterAnalyticsService>().GetPrinters(user.Id, window, Ct);
+            var printers = await sp.GetRequiredService<IPrinterAnalyticsService>().GetPrinters(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, window, Ct);
             Assert.Equal(ownedMg, printers.Printers.Single(p => p.PrinterId == printerId).MaterialMg);
 
-            var activity = await sp.GetRequiredService<IActivityAnalyticsService>().GetActivity(user.Id, window, Ct);
+            var activity = await sp.GetRequiredService<IActivityAnalyticsService>().GetActivity(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, window, Ct);
             Assert.Equal(ownedMg, activity.Series.Sum(b => b.MaterialMg));
 
             // The Materials tab: the user's own spools only, and the failed print as waste.
-            var materials = await sp.GetRequiredService<IMaterialAnalyticsService>().GetMaterials(user.Id, window, Ct);
+            var materials = await sp.GetRequiredService<IMaterialAnalyticsService>().GetMaterials(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, window, Ct);
             Assert.Equal(2 * spoolPerPrintMg + failedMg, materials.ByType.Single().MaterialMg);
             Assert.Equal(2 * spoolPerPrintMg + failedMg, materials.TopSpools.Single().UsedMg);
             Assert.Equal(failedMg / 1000.0, materials.WasteGrams.Value!.Value, 3);
 
             // MCP: search_prints, get_print, get_print_summary.
             var prints = sp.GetRequiredService<IPrintService>();
-            var search = await prints.SearchOwnPrintsForMcp(user.Id, 1, 25, null, null, null, null, null, null, Ct);
+            var search = await prints.SearchOwnPrintsForMcp(TestCallers.For(sp, user.Id), 1, 25, null, null, null, null, null, null, Ct);
             Assert.Equal(3, search.Items.Count);
             Assert.All(search.Items, i => Assert.Equal(totalById[i.Id] / 1000.0, i.MaterialUsedGrams, 3));
 
-            var detail = (await prints.GetOwnPrintDetailForMcp(user.Id, standaloneId, Ct))!;
+            var detail = (await prints.GetOwnPrintDetailForMcp(TestCallers.For(sp, user.Id), standaloneId, Ct))!;
             Assert.Equal(standaloneMg / 1000.0, detail.MaterialUsedGrams, 3);
             Assert.Equal(standaloneMg / 1000.0, detail.ReturnedMaterialsUsedGrams, 3);
             // The length row's actual wins over its estimate, so it is not an estimate.
@@ -419,7 +420,7 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
             Assert.Equal(lengthMg / 1000.0, lengthRow.ActualGrams!.Value, 3);
             Assert.Single(detail.MaterialsUsed, m => m.IsEstimated);
 
-            var summary = await sp.GetRequiredService<IMcpStatisticsService>().GetPrintSummaryForMcp(user.Id, null, null, null, Ct);
+            var summary = await sp.GetRequiredService<IMcpStatisticsService>().GetPrintSummaryForMcp(TestCallers.For(sp, user.Id), null, null, null, Ct);
             Assert.Equal(everythingMg / 1000.0, summary.Filtered.MaterialUsedGrams, 3);
 
             // Achievements: the canonical material over successful prints.
@@ -525,27 +526,27 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
             var sp = scope.ServiceProvider;
             var prints = sp.GetRequiredService<IPrintService>();
 
-            var detail = (await prints.GetOwnPrintDetailForMcp(user.Id, printId, Ct))!;
+            var detail = (await prints.GetOwnPrintDetailForMcp(TestCallers.For(sp, user.Id), printId, Ct))!;
             Assert.All(detail.MaterialsUsed, m => Assert.Equal(1.0, m.Grams, 3));
             Assert.Equal(2.0, detail.ReturnedMaterialsUsedGrams, 3);
             Assert.Equal(2.0, detail.MaterialUsedGrams, 3);
 
-            var search = await prints.SearchOwnPrintsForMcp(user.Id, 1, 25, null, null, null, null, null, null, Ct);
+            var search = await prints.SearchOwnPrintsForMcp(TestCallers.For(sp, user.Id), 1, 25, null, null, null, null, null, null, Ct);
             Assert.Equal(2.0, search.Items.Single().MaterialUsedGrams, 3);
 
-            var summary = await sp.GetRequiredService<IMcpStatisticsService>().GetPrintSummaryForMcp(user.Id, null, null, null, Ct);
+            var summary = await sp.GetRequiredService<IMcpStatisticsService>().GetPrintSummaryForMcp(TestCallers.For(sp, user.Id), null, null, null, Ct);
             Assert.Equal(2.0, summary.Filtered.MaterialUsedGrams, 3);
 
-            var overview = await sp.GetRequiredService<IAnalyticsService>().GetOverview(user.Id, window, Ct);
+            var overview = await sp.GetRequiredService<IAnalyticsService>().GetOverview(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, window, Ct);
             Assert.Equal(2.0, overview.Tiles.FilamentGrams.Value!.Value, 3);
 
-            var printers = await sp.GetRequiredService<IPrinterAnalyticsService>().GetPrinters(user.Id, window, Ct);
+            var printers = await sp.GetRequiredService<IPrinterAnalyticsService>().GetPrinters(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, window, Ct);
             Assert.Equal(2000, printers.Printers.Single(p => p.PrinterId == printerId).MaterialMg);
 
-            var activity = await sp.GetRequiredService<IActivityAnalyticsService>().GetActivity(user.Id, window, Ct);
+            var activity = await sp.GetRequiredService<IActivityAnalyticsService>().GetActivity(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, window, Ct);
             Assert.Equal(2000, activity.Series.Sum(b => b.MaterialMg));
 
-            var materials = await sp.GetRequiredService<IMaterialAnalyticsService>().GetMaterials(user.Id, window, Ct);
+            var materials = await sp.GetRequiredService<IMaterialAnalyticsService>().GetMaterials(user.Id, TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, window, Ct);
             Assert.Equal(2000, materials.ByType.Single().MaterialMg);
 
             Assert.Equal(2000, await SuccessMaterialMgAsync(sp, user));
@@ -663,7 +664,7 @@ public abstract class SpoolFiguresConsistencyTestsBase(CustomWebApplicationFacto
             InitialNominalWeightMg = initialMg,
             MaterialDensityGramPerCubicCm = Density,
             IsActive = true,
-        }, user.Id);
+        }, TestCallers.For(scope.ServiceProvider, user.Id));
     }
 
     private async Task WithDbAsync(Func<PrintLogContext, Task> work)

@@ -4,6 +4,7 @@ using ModelContextProtocol.Server;
 using PrintLogApi.Enums;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Mcp;
 
@@ -22,8 +23,13 @@ public class PrintLogWriteTools(
     IFilamentService filamentService,
     IProjectService projectService,
     IPrinterService printerService,
-    IFeedbackService feedbackService)
+    IFeedbackService feedbackService,
+    IWorkspaceCallers workspaceCallers)
 {
+    /// <summary>The caller in their workspace (Phase 0: always the personal one).</summary>
+    private Task<WorkspaceCaller> CallerAsync(CancellationToken ct) =>
+        McpUserContext.RequireCallerAsync(httpContextAccessor.HttpContext!.User, workspaceCallers, ct);
+
     private long CurrentUserId =>
         McpUserContext.RequireUserId(httpContextAccessor.HttpContext!.User);
 
@@ -316,7 +322,7 @@ public class PrintLogWriteTools(
             PurchaseNotes = purchaseNotes,
         };
 
-        return await filamentService.CreateMaterialForMcp(CurrentUserId, input, idempotencyKey, ct);
+        return await filamentService.CreateMaterialForMcp(await CallerAsync(ct), input, idempotencyKey, ct);
     }
 
     [McpServerTool(Name = "update_material", Title = "Update Material", Idempotent = false, Destructive = false, ReadOnly = false, OpenWorld = false),
@@ -413,7 +419,7 @@ public class PrintLogWriteTools(
             PurchaseNotes = purchaseNotes,
         };
 
-        return await filamentService.UpdateOwnMaterialForMcp(CurrentUserId, materialId, input, clearFields, ct);
+        return await filamentService.UpdateOwnMaterialForMcp(await CallerAsync(ct), materialId, input, clearFields, ct);
     }
 
     [McpServerTool(Name = "create_printer", Title = "Create Printer", Idempotent = false, Destructive = false, ReadOnly = false, OpenWorld = false),
@@ -453,7 +459,7 @@ public class PrintLogWriteTools(
         CancellationToken ct = default)
     {
         return await printerService.CreatePrinterForMcp(
-            CurrentUserId, BuildPrinterInput(
+            await CallerAsync(ct), BuildPrinterInput(
                 make, model, name, description, categoryNickname, nozzleDiameterMm, filamentDiameterMm,
                 beamDiameterMm, bedWidthMm, bedDepthMm, bedHeightMm, screenResolutionXPixels,
                 screenResolutionYPixels, hasHeatedBed, hasHeatedChamber, wattageW, isActive, catalogModelId),
@@ -497,7 +503,7 @@ public class PrintLogWriteTools(
             clear, new HashSet<string>(McpPrinterValidation.ClearableFields));
 
         return await printerService.UpdatePrinterForMcp(
-            CurrentUserId, id, BuildPrinterInput(
+            await CallerAsync(ct), id, BuildPrinterInput(
                 make, model, name, description, categoryNickname, nozzleDiameterMm, filamentDiameterMm,
                 beamDiameterMm, bedWidthMm, bedDepthMm, bedHeightMm, screenResolutionXPixels,
                 screenResolutionYPixels, hasHeatedBed, hasHeatedChamber, wattageW, isActive),
@@ -557,7 +563,7 @@ public class PrintLogWriteTools(
     {
         McpWriteValidation.RequireDefinedEnum(source, "source");
         McpWriteValidation.RequireMaxLength(notes, 1000, "notes");
-        return await filamentService.AdjustMaterialRemainingForMcp(CurrentUserId, materialId, source, delta, notes, ct);
+        return await filamentService.AdjustMaterialRemainingForMcp(await CallerAsync(ct), materialId, source, delta, notes, ct);
     }
 
     // Idempotent = true: setting the flag to a value it already holds is a no-op, so a retry is
@@ -571,12 +577,12 @@ public class PrintLogWriteTools(
         [Description("True to activate, false to retire.")] bool isActive,
         CancellationToken ct = default)
     {
-        return await filamentService.SetMaterialActiveForMcp(CurrentUserId, materialId, isActive, ct);
+        return await filamentService.SetMaterialActiveForMcp(await CallerAsync(ct), materialId, isActive, ct);
     }
 
     [McpServerTool(Name = "create_project", Title = "Create Project", Idempotent = false, Destructive = false, ReadOnly = false, OpenWorld = false),
      Description(
-        "Create a new project to group prints under. Name is required (max 100 chars). viewStatus " +
+        "Create a new project in your active workspace to group prints under. Name is required (max 100 chars). viewStatus " +
         "controls visibility (Private, Unlisted, Public) and defaults to Private; the result echoes " +
         "every field it stored. 'idempotencyKey' is OPTIONAL but recommended: with one, retrying " +
         "with the SAME arguments returns the same project (wasReplayed = true) and reusing it with " +
@@ -599,7 +605,7 @@ public class PrintLogWriteTools(
         }
         ValidateProjectFields(name, reference, description, url, status, viewStatus);
         return await projectService.CreateProjectForMcp(
-            CurrentUserId, name, reference, description, url, status, viewStatus,
+            await CallerAsync(ct), name, reference, description, url, status, viewStatus,
             startDate, finishDate, idempotencyKey, ct);
     }
 
@@ -607,10 +613,10 @@ public class PrintLogWriteTools(
     // it held, and the previous value is not recoverable through any tool.
     [McpServerTool(Title = "Update Project", Idempotent = false, Destructive = true, ReadOnly = false, OpenWorld = false),
      Description(
-        "Edit one of your own projects. Only fields you pass are changed. viewStatus changes " +
+        "Edit a project: one you created, or any project in a workspace where you are an Admin or Owner. Only fields you pass are changed. viewStatus changes " +
         "visibility; the result echoes the resulting visibility. startDate/finishDate pin the " +
         "project's dates; clearStartDate/clearFinishDate go back to deriving them from the " +
-        "project's prints. Foreign projects are 'not found'.")]
+        "project's prints. Projects outside your workspaces are 'not found'; ones your role cannot edit are 'forbidden'.")]
     public async Task<ProjectWriteResult> UpdateProject(
         [Description("The project id.")] Guid id,
         [Description("Optional new name (max 100 chars).")] string? name = null,
@@ -628,7 +634,7 @@ public class PrintLogWriteTools(
         ValidateProjectFields(name, reference, description, url, status, viewStatus);
         ValidateProjectDateArguments(startDate, finishDate, clearStartDate, clearFinishDate);
         return await projectService.UpdateProjectForMcp(
-            CurrentUserId, id, name, reference, description, url, status, viewStatus,
+            await CallerAsync(ct), id, name, reference, description, url, status, viewStatus,
             startDate, finishDate, clearStartDate, clearFinishDate, ct);
     }
 

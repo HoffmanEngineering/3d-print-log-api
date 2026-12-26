@@ -1,4 +1,5 @@
 ﻿using PrintLogApi.Enums;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Mcp;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
@@ -24,7 +25,7 @@ public class CreateMaterialServiceTests : IClassFixture<McpDataWebApplicationFac
     };
 
     private Task<CreateMaterialResult> Create(IServiceScope s, MaterialAttributesInput input, string? key = null) =>
-        Svc(s).CreateMaterialForMcp(IntegrationTestSeeder.TestUserId, input, key, CancellationToken.None);
+        Svc(s).CreateMaterialForMcp(TestCallers.For(s.ServiceProvider, IntegrationTestSeeder.TestUserId), input, key, CancellationToken.None);
 
     [Fact]
     public async Task Create_RoundTripsEveryEnrichedField()

@@ -6,6 +6,7 @@ using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Profiles;
 using PrintLogApi.Services.Analytics;
+using PrintLogApi.Workspaces;
 using PrintStatus = PrintLogApi.Models.Print.PrintStatus;
 
 namespace PrintLogApi.YearRecaps;
@@ -34,8 +35,10 @@ public sealed class YearRecapCalculator(PrintLogContext db, IAnalyticsService an
     {
         var (from, to) = LocalYear(year, zone);
 
+        // The personal workspace (Phase 0); a user with none yet has no prints in one, and 0 names no workspace.
+        var workspaceId = await PersonalWorkspaces.FindAsync(db, userId, ct) ?? 0;
         var overview = await analytics.GetOverview(
-            userId, new AnalyticsFilter { FromDate = from, ToDate = to, TimeZone = zone.Id }, ct);
+            userId, workspaceId, new AnalyticsFilter { FromDate = from, ToDate = to, TimeZone = zone.Id }, ct);
         var tiles = overview.Tiles;
         var printCount = (int)Math.Round(tiles.PrintCount.Value ?? 0);
         if (printCount == 0)
