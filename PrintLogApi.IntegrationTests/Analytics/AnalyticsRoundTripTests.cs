@@ -157,4 +157,26 @@ public class AnalyticsRoundTripTests : IClassFixture<Mcp.McpDataWebApplicationFa
         Assert.True(counter.Commands.Count <= 14,
             $"Overview issued {counter.Commands.Count} queries:\n{string.Join("\n---\n", counter.Commands)}");
     }
+
+    [Fact]
+    public async Task Costs_ReadsTheUsageRowsOnceForBothGroupings()
+    {
+        var (context, counter) = CountingContext();
+        using (context)
+        {
+            var filter = new AnalyticsFilter { TimeZone = "UTC" };
+            filter.Normalize();
+
+            var service = new CostAnalyticsService(context, TimeProvider.System);
+            var response = await service.GetCosts(Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+
+            // Both charts have to be there, or a count of one proves nothing.
+            Assert.NotEmpty(response.ByMaterialType);
+            Assert.NotEmpty(response.ByBrand);
+        }
+
+        // Brand is read by nothing else on this tab. The two groupings used to run the same
+        // query each, on the tab's widest read.
+        Assert.Single(counter.Commands, c => c.Contains("\"Brand\""));
+    }
 }
