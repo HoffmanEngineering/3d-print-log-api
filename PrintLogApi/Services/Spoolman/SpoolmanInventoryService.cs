@@ -127,7 +127,14 @@ public sealed class SpoolmanInventoryService(
                 useDates.TryGetValue(r.Id, out var used) ? used : null))
             .ToList();
 
-        return new SpoolmanInventory(spools, vendors);
+        // Spool numbers are unique per user. TryAdd keeps a duplicate from failing every request.
+        var filamentIds = new Dictionary<int, Guid>(rows.Count);
+        foreach (var row in rows)
+        {
+            filamentIds.TryAdd(row.SpoolNumber, row.Id);
+        }
+
+        return new SpoolmanInventory(spools, vendors, filamentIds);
     }
 
     /// <summary>

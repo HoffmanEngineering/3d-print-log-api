@@ -212,6 +212,34 @@ public class SpoolmanUsageRecordingTests(CustomWebApplicationFactory factory) : 
     }
 
     [Fact]
+    public async Task Use_ForASpoolDeletedSinceTheInventoryWasRead_RecordsNothing()
+    {
+        // Another instance's cached inventory can still name the spool. On a single-slot printer
+        // the first report also loads it, which a deleted spool's foreign key would refuse.
+        var (user, _, printer) = await ConnectedAsync();
+        var print = await AddPrintAsync(user, printer, MoonrakerController.NotifierSource);
+
+        using var scope = factory.Services.CreateScope();
+        var outcome = await scope.ServiceProvider.GetRequiredService<ISpoolmanUsageRecorder>()
+            .RecordAsync(user.Id, printer, Guid.NewGuid(), 100, Ct);
+
+        Assert.Equal(SpoolmanUseOutcome.NoSpool, outcome);
+        Assert.Empty(await UsagesAsync(print));
+        Assert.Empty(await LoadedAsync(printer));
+    }
+
+    [Fact]
+    public async Task Use_TheInventoryKeepsTheFilamentIdOffTheWire()
+    {
+        var (user, secret, _) = await ConnectedAsync();
+        var spool = await AddSpoolAsync(user, "PLA");
+
+        var response = await UseAsync(secret, spool, 1);
+
+        Assert.DoesNotContain(spool.Id.ToString(), await response.Content.ReadAsStringAsync(Ct), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Complete_WithAccumulations_ReplacesTheTotal()
     {
         var (user, secret, printer, a, b, file) = await StartedWithTwoSpoolsAsync();
