@@ -16,7 +16,7 @@ namespace PrintLogApi.IntegrationTests.Services;
 public class DatabaseLoadIndexTests
 {
     private static PrintLogContext SqlServerContext() => new(new DbContextOptionsBuilder<PrintLogContext>()
-        .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;")
+        .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;", sql => sql.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel))
         .Options);
 
     /// <summary>The design-time model: the runtime one drops annotations such as INCLUDE columns.</summary>

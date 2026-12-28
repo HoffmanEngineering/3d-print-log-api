@@ -15,7 +15,7 @@ public class PrinterPopularitySqlServerTranslationTests
     public void OwnerCounts_TranslatesToOneGroupedQuery_WithNoClientEvaluation()
     {
         using var context = new PrintLogContext(new DbContextOptionsBuilder<PrintLogContext>()
-            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;")
+            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;", sql => sql.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel))
             .Options);
 
         var sql = PrinterPopularityJob.OwnerCounts(context, new DateTimeOffset(2025, 10, 18, 0, 0, 0, TimeSpan.Zero)).ToQueryString();

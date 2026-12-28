@@ -23,7 +23,7 @@ public class PrintSearchTranslationTests
     private static string SqlFor(Expression<Func<Print, bool>> predicate)
     {
         using var context = new PrintLogContext(new DbContextOptionsBuilder<PrintLogContext>()
-            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;")
+            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;", sql => sql.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel))
             .Options);
 
         return context.Prints.Where(predicate).Select(p => p.Id).ToQueryString();

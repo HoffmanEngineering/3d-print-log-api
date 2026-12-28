@@ -1,5 +1,4 @@
 ﻿using System.Buffers;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Options;
 using PrintLogApi.Caching;

@@ -33,7 +33,7 @@ The frontend lives at [HoffmanEngineering/3d-print-log-ui](https://github.com/Ho
 
 ## Tech Stack
 
-- ASP.NET Core (.NET 10)
+- ASP.NET Core (.NET 11)
 - Entity Framework Core + SQL Server
 - Auth0 (JWT Bearer authentication)
 - Azure Blob Storage (file storage)

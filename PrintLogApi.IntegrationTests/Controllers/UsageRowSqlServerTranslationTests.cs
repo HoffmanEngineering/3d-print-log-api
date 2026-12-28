@@ -25,7 +25,7 @@ public class UsageRowSqlServerTranslationTests(CustomWebApplicationFactory facto
 {
     private static PrintLogContext SqlServerContext() =>
         new(new DbContextOptionsBuilder<PrintLogContext>()
-            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;")
+            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;", sql => sql.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel))
             .Options);
 
     private IMapper Mapper()

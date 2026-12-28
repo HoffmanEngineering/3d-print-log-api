@@ -1,5 +1,4 @@
 ﻿using System.Text.RegularExpressions;
-using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Achievements;
 using PrintLogApi.Email;
 using PrintLogApi.Email.Campaigns;

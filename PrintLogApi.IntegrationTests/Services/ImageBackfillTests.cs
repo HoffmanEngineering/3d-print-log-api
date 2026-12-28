@@ -653,7 +653,7 @@ public class ImageBackfillTests(CustomWebApplicationFactory factory)
     public void Queries_TranslateForSqlServer()
     {
         using var context = new PrintLogContext(new DbContextOptionsBuilder<PrintLogContext>()
-            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;")
+            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;", sql => sql.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel))
             .Options);
 
         var batch = ImageBackfillSelection.NextBatch(context.PrintImages.Where(i => i.PrintId == 5), 10, 50).ToQueryString();

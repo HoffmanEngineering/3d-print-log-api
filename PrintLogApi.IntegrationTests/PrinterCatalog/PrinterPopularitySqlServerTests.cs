@@ -36,7 +36,7 @@ public class PrinterPopularitySqlServerTests
     {
         Assert.SkipUnless(Connection is not null, "Set PRINTLOG_SQLSERVER_TEST_CONNECTION to run against SQL Server.");
         var connection = new SqlConnectionStringBuilder(Connection) { InitialCatalog = $"PrinterPopularity_{Guid.NewGuid():N}" }.ConnectionString;
-        var options = new DbContextOptionsBuilder<PrintLogContext>().UseSqlServer(connection).Options;
+        var options = new DbContextOptionsBuilder<PrintLogContext>().UseSqlServer(connection, sql => sql.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel)).Options;
         var now = new DateTimeOffset(2026, 10, 18, 12, 0, 0, TimeSpan.Zero);
 
         await using (var setup = new PrintLogContext(options))

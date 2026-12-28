@@ -11,7 +11,7 @@ Three implementations must agree byte for byte, so every parameter is pinned her
 
 - The bridge: Python 3.9+, with the [`cryptography`](https://cryptography.io) package.
 - The browser: WebCrypto only (`crypto.subtle`), no JavaScript crypto library.
-- The API: .NET 10. It never decrypts. It parses the bridge's public key strictly and checks the
+- The API: .NET 11. It never decrypts. It parses the bridge's public key strictly and checks the
   shape of each sealed value. The test project carries a reference sealer and opener.
 
 Files next to this one:

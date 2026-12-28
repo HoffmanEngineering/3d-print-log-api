@@ -1,5 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
-using PrintLogApi.Models.DTOs.Analytics;
+﻿using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
 

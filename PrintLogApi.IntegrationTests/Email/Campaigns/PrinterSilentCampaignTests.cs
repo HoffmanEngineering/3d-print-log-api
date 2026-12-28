@@ -491,7 +491,7 @@ public class PrinterSilentCampaignTests : IClassFixture<CustomWebApplicationFact
     public void Stage1_TranslatesWithoutAggregates()
     {
         using var context = new PrintLogContext(new DbContextOptionsBuilder<PrintLogContext>()
-            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;")
+            .UseSqlServer("Server=unused;Database=unused;Trusted_Connection=True;", sql => sql.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel))
             .Options);
 
         var sql = PrinterSilentCampaign.AutomatedPrints(context, Now.UtcDateTime.AddDays(-111)).ToQueryString();

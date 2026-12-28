@@ -69,7 +69,7 @@ Console.CancelKeyPress += (_, e) =>
 };
 
 var options = new DbContextOptionsBuilder<PrintLogContext>()
-    .UseSqlServer(connection, sql => sql.EnableRetryOnFailure())
+    .UseSqlServer(connection, sql => sql.EnableRetryOnFailure().UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel))
     .Options;
 
 await using var db = new PrintLogContext(options);

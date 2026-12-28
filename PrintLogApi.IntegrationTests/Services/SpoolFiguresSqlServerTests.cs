@@ -53,7 +53,7 @@ public class SpoolFiguresSqlServerTests(SpoolFiguresSqlServerTests.SqlServerFact
 
                 services.AddDbContext<PrintLogContext>((sp, options) =>
                 {
-                    options.UseSqlServer(_connection);
+                    options.UseSqlServer(_connection, sql => sql.UseCompatibilityLevel(PrintLogContext.SqlServerCompatibilityLevel));
                     options.AddAchievementInterceptors(sp);
                     options.ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning));
                 });

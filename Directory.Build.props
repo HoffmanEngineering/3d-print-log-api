@@ -6,7 +6,7 @@
        project silently starts without them. -->
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
 
     <!-- The SDK injects the usual namespace set (System, System.Linq, System.Threading.Tasks, and
          for the Web SDK the ASP.NET ones) as global usings, so the hand-maintained preamble at the

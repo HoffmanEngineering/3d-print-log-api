@@ -6,7 +6,7 @@ Most feature work spans both the API and the frontend — the UI repo is at [Hof
 
 ## Prerequisites
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 
 ## Local Setup

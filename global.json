@@ -1,15 +1,15 @@
 {
   "$schema": "https://json.schemastore.org/global.json",
   "comment": [
-    "Pins the SDK feature band (10.0.1xx) so the CI format gate is reproducible.",
+    "Pins the SDK feature band (11.0.1xx) so the CI format gate is reproducible.",
     "",
     "ci.yml runs `dotnet format --verify-no-changes` with the style AND analyzer passes. Those",
     "passes are implemented by the SDK's bundled analyzers, so a new SDK can turn that gate red on",
     "a PR that changed nothing relevant. Without a pin, `dotnet-version: 10.x` in ci.yml means the",
     "SDK can change under us at any time.",
     "",
-    "rollForward is `latestPatch`, NOT `latestFeature`. latestPatch stays inside the 10.0.1xx",
-    "feature band and takes servicing patches only; latestFeature would allow 10.0.2xx, and new or",
+    "rollForward is `latestPatch`, NOT `latestFeature`. latestPatch stays inside the 11.0.1xx",
+    "feature band and takes servicing patches only; latestFeature would allow 11.0.2xx, and new or",
     "retuned analyzers ship in feature bands. latestFeature would therefore reintroduce the exact",
     "drift this file exists to prevent. Issue #62 said latestFeature; that was wrong for the stated",
     "goal.",
@@ -19,7 +19,7 @@
   ],
   "testComment": [
     "Selects Microsoft.Testing.Platform as the runner for `dotnet test` (#70). This is the opt-in",
-    "the 10.0.1xx SDK looks for; `dotnet test -h` names global.json explicitly, and the",
+    "the SDK (10.0.1xx and later) looks for; `dotnet test -h` names global.json explicitly, and the",
     "[dotnet.test.runner] section of a root dotnet.config - which the preview documentation",
     "described - is NOT read by this band. If it were ever honoured instead, this key would still",
     "win, so leave it here rather than moving it.",
@@ -34,7 +34,7 @@
     "how CI runs tests are read together."
   ],
   "sdk": {
-    "version": "10.0.102",
+    "version": "11.0.101",
     "rollForward": "latestPatch"
   },
   "test": {

@@ -1,5 +1,4 @@
 ﻿using System.Net;
-using Microsoft.EntityFrameworkCore;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Printer;
 using Xunit;
