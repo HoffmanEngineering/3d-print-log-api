@@ -72,10 +72,4 @@ public class SpoolmanConnection
     /// <summary>Why it is paused; <see cref="TierDisabledReason"/> today.</summary>
     [MaxLength(50)]
     public string? DisabledReason { get; set; }
-
-    [NotMapped]
-    public bool IsRevoked => RevokedAt.HasValue;
-
-    [NotMapped]
-    public bool IsActive => !RevokedAt.HasValue && !DisabledAt.HasValue;
 }

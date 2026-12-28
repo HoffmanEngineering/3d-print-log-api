@@ -30,7 +30,5 @@ public static class EmailPreference
             : EmailPreferenceValue.Unrecognized;
     }
 
-    public static bool IsEnabled(string? storedValue) => Parse(storedValue) == EmailPreferenceValue.Enabled;
-
     public static string ToStored(bool enabled) => enabled ? Enabled : Disabled;
 }

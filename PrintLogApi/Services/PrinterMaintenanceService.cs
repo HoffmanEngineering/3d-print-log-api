@@ -28,18 +28,6 @@ public class PrinterMaintenanceService(
     private void InvalidateAnalyticsCache(Printer printer) =>
         cacheVersionService.InvalidateUserCache(printer.UserId);
 
-    public async Task<List<PrinterMaintenance>> GetEntriesByPrinterId(long printerId)
-    {
-        var entry = await context.PrinterMaintenance
-            .Include(pm => pm.Printer)
-            .Where(pm => pm.PrinterId == printerId)
-            .OrderByDescending(pm => pm.Date)
-            .ThenByDescending(pm => pm.Id)
-            .ToListAsync();
-
-        return entry;
-    }
-
     public async Task<PrinterMaintenance?> GetEntryById(Guid id)
     {
         var entry = await context.PrinterMaintenance

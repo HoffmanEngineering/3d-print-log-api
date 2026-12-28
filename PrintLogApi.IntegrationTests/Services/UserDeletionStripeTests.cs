@@ -230,8 +230,6 @@ public class UserDeletionStripeTests
         public Task<SpoolmanCredential> ResolveAsync(string secretHash, CancellationToken ct) => Task.FromResult(SpoolmanCredential.Unknown);
 
         public Task InvalidateAsync(IEnumerable<string> secretHashes) => Task.CompletedTask;
-
-        public Task InvalidateConnectionsAsync(PrintLogContext context, IEnumerable<Guid> connectionIds) => Task.CompletedTask;
     }
 
     private sealed class RecordingAuth0Service : IAuth0Service
@@ -249,8 +247,6 @@ public class UserDeletionStripeTests
         public Task<string?> GetUserPicture(string oauthUserId, CancellationToken ct) => throw new NotImplementedException();
 
         public Task SendVerificationEmail(string oauthUserId, CancellationToken ct) => throw new NotImplementedException();
-
-        public Task<string> GetManagementApiBearerToken() => Task.FromResult("test-token");
 
         public Task<string?> GetUserEmail(string oauthUserId, CancellationToken ct) => Task.FromResult<string?>(null);
 

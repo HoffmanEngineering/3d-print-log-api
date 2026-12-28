@@ -859,39 +859,6 @@ public class PrintsControllerTests : IClassFixture<CustomWebApplicationFactory>
 
     #endregion
 
-    #region GET Print Stats
-
-    [Fact]
-    public async Task GetPrintStats_Authenticated_ReturnsSuccess()
-    {
-        var fromDate = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddDays(-30).ToString("yyyy-MM-ddTHH:mm:ssZ"));
-        var toDate = Uri.EscapeDataString(DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"));
-
-        var request = new HttpRequestMessage(HttpMethod.Get,
-            $"/api/Prints/stats?fromDate={fromDate}&toDate={toDate}");
-        request.Headers.Add(TestAuthHandler.TestUserIdHeader, IntegrationTestSeeder.TestUserOAuthId);
-
-        var response = await _httpClient.SendAsync(request, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task GetPrintStats_NotAuthenticated_ReturnsUnauthorized()
-    {
-        var fromDate = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddDays(-30).ToString("yyyy-MM-ddTHH:mm:ssZ"));
-        var toDate = Uri.EscapeDataString(DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"));
-
-        var request = new HttpRequestMessage(HttpMethod.Get,
-            $"/api/Prints/stats?fromDate={fromDate}&toDate={toDate}");
-
-        var response = await _httpClient.SendAsync(request, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-    }
-
-    #endregion
-
     #region GET Print CSV
 
     [Fact]

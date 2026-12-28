@@ -5,7 +5,6 @@ namespace PrintLogApi.Services;
 public interface IAuth0Service
 {
     Task DeleteUser(string? oauthUserId);
-    Task<string> GetManagementApiBearerToken();
 
     /// <summary>
     /// The user's email address from Auth0, or null when the account has none.

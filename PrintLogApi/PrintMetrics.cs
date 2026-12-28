@@ -138,17 +138,9 @@ public static class PrintMetrics
             FilamentProfile.UsageRowMl);
 
     private static readonly Func<PrintFilament, double> RowMl = FilamentProfile.UsageRowMl.Compile();
-    private static readonly Func<PrintFilament, double> RowActualMl = FilamentProfile.UsageRowActualMl.Compile();
-    private static readonly Func<PrintFilament, double> RowEstimatedMl = FilamentProfile.UsageRowEstimatedMl.Compile();
 
     /// <summary><see cref="MaterialMlExpr"/> over rows already in memory, rounded by <see cref="RoundMl"/>.</summary>
     public static double RowsMl(IEnumerable<PrintFilament>? rows) => RoundMl(rows?.Sum(RowMl));
-
-    /// <summary>The actual side of <see cref="RowsMl"/>: each row's <see cref="FilamentProfile.UsageRowActualMl"/>.</summary>
-    public static double ActualRowsMl(IEnumerable<PrintFilament>? rows) => RoundMl(rows?.Sum(RowActualMl));
-
-    /// <summary>The estimated side of <see cref="RowsMl"/>: each row's <see cref="FilamentProfile.UsageRowEstimatedMl"/>.</summary>
-    public static double EstimatedRowsMl(IEnumerable<PrintFilament>? rows) => RoundMl(rows?.Sum(RowEstimatedMl));
 
     /// <summary>
     /// A milliliter total to the hundredth, away from zero, so a sum of doubles reads 82.6 rather

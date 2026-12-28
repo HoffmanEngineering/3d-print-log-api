@@ -74,15 +74,6 @@ public class UsageRowSqlServerTranslationTests(CustomWebApplicationFactory facto
     }
 
     [Fact]
-    public void PrintStatistic_ActualAndEstimatedSums_Convert()
-    {
-        using var context = SqlServerContext();
-        var sql = context.Prints.AsNoTracking().ProjectTo<PrintStatistic>(Mapper().ConfigurationProvider).ToQueryString();
-
-        AssertUsageAggregatesConvert(sql, expected: 2);
-    }
-
-    [Fact]
     public void PrintDetailReport_ActualAndEstimatedSums_Convert()
     {
         using var context = SqlServerContext();

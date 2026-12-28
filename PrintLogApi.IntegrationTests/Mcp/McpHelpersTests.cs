@@ -39,13 +39,6 @@ public class McpHelpersTests
         Assert.Equal(7L, McpUserContext.RequireUserId(PrincipalWithId("7")));
 
     [Fact]
-    public void IsCreator_Matches()
-    {
-        Assert.True(McpUserContext.IsCreator(5, 5));
-        Assert.False(McpUserContext.IsCreator(5, 6));
-    }
-
-    [Fact]
     public void RequireUtcRange_Over366Days_Throws()
     {
         var from = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);

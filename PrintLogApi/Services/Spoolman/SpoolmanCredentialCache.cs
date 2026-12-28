@@ -27,9 +27,6 @@ public interface ISpoolmanCredentialCache
 
     /// <summary>Evicts these secret hashes, so the next request re-reads their connection.</summary>
     Task InvalidateAsync(IEnumerable<string> secretHashes);
-
-    /// <summary>Evicts the secret hashes of these connections.</summary>
-    Task InvalidateConnectionsAsync(PrintLogContext context, IEnumerable<Guid> connectionIds);
 }
 
 /// <summary>
@@ -113,21 +110,6 @@ public sealed class SpoolmanCredentialCache(HybridCache cache, CachedComputation
         {
             await cache.RemoveAsync(Key(hash));
         }
-    }
-
-    public async Task InvalidateConnectionsAsync(PrintLogContext context, IEnumerable<Guid> connectionIds)
-    {
-        var ids = connectionIds.Distinct().ToList();
-        if (ids.Count == 0)
-        {
-            return;
-        }
-
-        var hashes = await context.SpoolmanConnections
-            .Where(c => ids.Contains(c.Id))
-            .Select(c => c.SecretHash)
-            .ToListAsync();
-        await InvalidateAsync(hashes);
     }
 
     /// <summary>A hash that matches no row, thrown so HybridCache stores nothing. Never escapes <see cref="ResolveAsync"/>.</summary>

@@ -108,9 +108,6 @@ public sealed class DocsCatalog(
 
     public void Dispose() => _gate.Dispose();
 
-    /// <summary>Drops the loaded corpus so the next call fetches again. For tests.</summary>
-    internal void Reset() => _current = null;
-
     private async Task<(DocsCorpus Corpus, bool Complete)> LoadAsync(DocsOptions settings)
     {
         if (!Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var origin)

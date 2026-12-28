@@ -63,12 +63,6 @@ public static class TimeBucketer
         return -1;
     }
 
-    public static (DateTimeOffset From, DateTimeOffset To) PreviousWindow(DateTimeOffset fromUtc, DateTimeOffset toUtc)
-    {
-        var span = toUtc - fromUtc;
-        return (fromUtc - span, fromUtc);
-    }
-
     private static DateOnly AlignDown(DateOnly d, AnalyticsGranularity g, DayOfWeek weekStart) => g switch
     {
         AnalyticsGranularity.Day => d,

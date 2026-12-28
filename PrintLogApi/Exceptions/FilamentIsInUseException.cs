@@ -1,8 +1,5 @@
-﻿using System.Runtime.Serialization;
+﻿namespace PrintLogApi.Services;
 
-namespace PrintLogApi.Services;
-
-[Serializable]
 internal class FilamentIsInUseException : Exception
 {
     public FilamentIsInUseException()
@@ -14,10 +11,6 @@ internal class FilamentIsInUseException : Exception
     }
 
     public FilamentIsInUseException(string message, Exception innerException) : base(message, innerException)
-    {
-    }
-
-    protected FilamentIsInUseException(SerializationInfo info, StreamingContext context) : base(info, context)
     {
     }
 }

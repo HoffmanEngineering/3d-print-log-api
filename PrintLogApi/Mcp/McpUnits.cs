@@ -9,9 +9,6 @@ public static class McpUnits
     public static double MgToGrams(long? milligrams) =>
         milligrams is null ? 0d : Math.Round(milligrams.Value / 1000d, 3, MidpointRounding.AwayFromZero);
 
-    public static double MgToGrams(int? milligrams) =>
-        MgToGrams((long?)milligrams);
-
     /// <summary>
     /// <see cref="MgToGrams(long?)"/> that keeps null as null. For a remaining amount, where null
     /// means "not tracked" and 0 would claim the spool is empty (#230).

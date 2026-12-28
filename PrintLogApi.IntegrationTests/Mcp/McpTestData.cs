@@ -159,15 +159,15 @@ public static class McpTestData
     public const int MaterialEstimatedCountIncludingOtherFilament = 3;
 
     /// <summary>
-    /// What PrintStatistic/PrintDetailReport must report for the metrics user once the legacy
+    /// What PrintDetailReport must report for the metrics user once the legacy
     /// scalars are guarded the same way the row sums already are. These are the ACTUAL and
     /// ESTIMATED columns kept separate — deliberately NOT the resolved canonical total, which
     /// is UsersEndpointMaterialTotalMg. The unguarded mapping reports 12999 and 9500 because
     /// ActualWins' -1 and NoDuration's -500 subtract. LegacyScalarsOnly contributes 8000 and
     /// 10000 through its scalars alone.
     /// </summary>
-    public const long StatisticActualMaterialTotalMg = 21_000;
-    public const long StatisticEstimatedMaterialTotalMg = 20_000;
+    public const long ReportActualMaterialTotalMg = 21_000;
+    public const long ReportEstimatedMaterialTotalMg = 20_000;
 
     public static void Seed(PrintLogContext context)
     {

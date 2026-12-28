@@ -12,13 +12,5 @@ public class PrinterCategoryService(PrintLogContext context) : IPrinterCategoryS
             .SingleOrDefaultAsync();
     }
 
-    public async Task<bool> exists(string nickname)
-    {
-
-        var exists = await context.PrinterCategories.AnyAsync(p => p.Nickname == nickname);
-
-        return exists;
-    }
-
 
 }

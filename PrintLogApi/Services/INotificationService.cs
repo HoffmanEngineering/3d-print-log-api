@@ -8,7 +8,6 @@ public interface INotificationService
     // Query methods
     Task<PagedList<NotificationSummaryDto>> GetNotificationsForUser(long userId, PagedRequest pagingRequest, bool? unreadOnly = null, NotificationType? type = null);
     Task<NotificationDetailDto?> GetNotificationById(Guid notificationId, long userId);
-    Task<int> GetUnreadCountForUser(long userId);
 
     /// <summary>All unread notifications and the achievement subset, in one query.</summary>
     Task<(int Total, int Achievements)> GetUnreadCountsForUser(long userId);
@@ -34,7 +33,6 @@ public interface INotificationService
 
     /// <summary>A device paired, or paired again, with the account (api#287). Points at Settings, where it is revoked.</summary>
     Task<Notification> CreateDevicePairedNotification(long userId, string deviceName, bool repaired, string? ipAddress);
-    Task<Notification> CreateCommentNotification(long recipientUserId, long printId, string? printTitle, long commentId, long commenterUserId, string commenterDisplayName, bool isRecipientPrintOwner);
     Task CreateCommentNotifications(IEnumerable<(long RecipientUserId, bool IsRecipientPrintOwner)> recipients, long printId, string? printTitle, long commentId, long commenterUserId, string commenterDisplayName);
 
     /// <summary>
