@@ -11,5 +11,6 @@ public interface IMoonrakerNotifierHandler
     /// Drops the event when a live bridge is logging the printer, otherwise starts or finishes the
     /// print. <see cref="PrintEventMessageDto.PrinterId"/> is the printer the event is for.
     /// </summary>
-    Task HandleAsync(long userId, PrintEventMessageDto message);
+    /// <param name="workspaceId">The workspace the reporting credential is bound to, or null for a user API key.</param>
+    Task HandleAsync(long userId, PrintEventMessageDto message, long? workspaceId = null);
 }

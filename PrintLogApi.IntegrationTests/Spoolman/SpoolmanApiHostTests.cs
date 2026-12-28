@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using PrintLogApi.IntegrationTests.Email;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
 using PrintLogApi.Services;
@@ -87,7 +88,7 @@ public class SpoolmanSqlServerTests(EmailPipelineSqlServerTests.SqlServerFactory
                 InitialNominalWeightMg = 1_000_000,
                 MaterialDensityGramPerCubicCm = 1.24,
                 IsActive = true,
-            }, user.Id);
+            }, TestCallers.For(scope.ServiceProvider, user.Id));
 
             var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
             var print = new Print

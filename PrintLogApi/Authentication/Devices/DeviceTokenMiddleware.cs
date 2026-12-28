@@ -6,6 +6,7 @@ using Microsoft.ApplicationInsights;
 using Microsoft.Extensions.Caching.Memory;
 using PrintLogApi.Caching;
 using PrintLogApi.Services.DeviceGrants;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Authentication.Devices;
 
@@ -143,6 +144,13 @@ public sealed class DeviceTokenMiddleware(RequestDelegate next, IMemoryCache cac
         if (grant.Superseded)
         {
             claims.Add(new Claim(DeviceGrantClaim.SupersededType, "true"));
+        }
+
+        // The device acts in the workspace it was paired into, whatever X-Workspace says (a
+        // different one is a 404, from WorkspaceContext).
+        if (grant.WorkspaceId is { } workspaceId)
+        {
+            claims.Add(new Claim(WorkspaceClaimTypes.WorkspaceId, workspaceId.ToString(CultureInfo.InvariantCulture)));
         }
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, AuthenticationType, ClaimTypes.NameIdentifier, ClaimTypes.Role));

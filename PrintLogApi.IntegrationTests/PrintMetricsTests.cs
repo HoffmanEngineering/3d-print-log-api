@@ -111,7 +111,7 @@ public class PrintMetricsTranslationTests : IClassFixture<Mcp.McpDataWebApplicat
             .Where(p => p.CreatedById == Mcp.McpTestData.MetricsUserId)
             .SumAsync(PrintMetrics.DurationSecondsExpr, cancellationToken: TestContext.Current.CancellationToken);
 
-        var page = await stats.GetPrinterStats(Mcp.McpTestData.MetricsUserId, null, null, null, 1, 100, TestContext.Current.CancellationToken);
+        var page = await stats.GetPrinterStats(Workspaces.TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId), null, null, null, 1, 100, TestContext.Current.CancellationToken);
         var viaService = page.Items.Sum(i => i.TotalPrintTimeSeconds);
 
         Assert.Equal(viaExpression, viaService);

@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
 using SkiaSharp;
@@ -48,7 +49,7 @@ public class FilamentImageLifecycleTests(CustomWebApplicationFactory factory)
         for (var i = 0; i < count; i++)
         {
             using var png = MakePng(100, 100);
-            await service.AddImageAsync(filament.Id, png, userId, ct);
+            await service.AddImageAsync(filament.Id, png, TestCallers.For(scope.ServiceProvider, userId), ct);
         }
 
         return filament.Id;

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Caching.Hybrid;
 using PrintLogApi.Achievements.Metrics;
 using PrintLogApi.Caching;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
 using PrintLogApi.Services.Sync;
@@ -235,7 +236,7 @@ public class SyncSnapshotCachingTests(SyncTestFactory factory) : IClassFixture<S
         CoreSize size;
         using (var scope = factory.Services.CreateScope())
         {
-            var entry = await SyncSnapshotService.LoadCoreAsync(scope.ServiceProvider.GetRequiredService<PrintLogContext>(), user.Id, "https://www.3dprintlog.com", Ct);
+            var entry = await SyncSnapshotService.LoadCoreAsync(scope.ServiceProvider.GetRequiredService<PrintLogContext>(), TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, "https://www.3dprintlog.com", Ct);
             size = new CoreSize(JsonSerializer.SerializeToUtf8Bytes(entry).Length);
         }
 
@@ -270,13 +271,15 @@ public class SyncSnapshotCachingTests(SyncTestFactory factory) : IClassFixture<S
         var before = versions.GetUserCacheVersion(user.Id);
         using (var scope = factory.Services.CreateScope())
         {
-            await scope.ServiceProvider.GetRequiredService<IFilamentService>().NumberUnnumberedSpoolsAsync(user.Id, Ct);
+            await scope.ServiceProvider.GetRequiredService<IFilamentService>().NumberUnnumberedSpoolsAsync(
+                TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, Ct);
         }
 
         var afterNumbering = versions.GetUserCacheVersion(user.Id);
         using (var scope = factory.Services.CreateScope())
         {
-            await scope.ServiceProvider.GetRequiredService<IFilamentService>().NumberUnnumberedSpoolsAsync(user.Id, Ct);
+            await scope.ServiceProvider.GetRequiredService<IFilamentService>().NumberUnnumberedSpoolsAsync(
+                TestCallers.For(scope.ServiceProvider, user.Id).PersonalWorkspaceId, Ct);
         }
 
         Assert.NotEqual(before, afterNumbering);

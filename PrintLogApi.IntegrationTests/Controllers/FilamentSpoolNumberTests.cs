@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Mcp;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
@@ -78,7 +79,7 @@ public class FilamentSpoolNumberTests(CustomWebApplicationFactory factory) : ICl
         {
             using var scope = factory.Services.CreateScope();
             var service = scope.ServiceProvider.GetRequiredService<IFilamentService>();
-            return await service.AddFilament(NewFilament(), user.Id);
+            return await service.AddFilament(NewFilament(), TestCallers.For(scope.ServiceProvider, user.Id));
         }));
 
         Assert.Equal(Enumerable.Range(1, 8), created.Select(f => f.SpoolNumber!.Value).Order());
@@ -101,10 +102,10 @@ public class FilamentSpoolNumberTests(CustomWebApplicationFactory factory) : ICl
             InitialAmount = 1000,
         };
 
-        var plain = await service.CreateMaterialForMcp(user.Id, input, null, Ct);
+        var plain = await service.CreateMaterialForMcp(TestCallers.For(scope.ServiceProvider, user.Id), input, null, Ct);
         // The keyed path wraps the create in its own transaction; the number must come from
         // inside it rather than opening a second one.
-        var keyed = await service.CreateMaterialForMcp(user.Id, input, $"key-{Guid.NewGuid():N}", Ct);
+        var keyed = await service.CreateMaterialForMcp(TestCallers.For(scope.ServiceProvider, user.Id), input, $"key-{Guid.NewGuid():N}", Ct);
 
         var numbers = await SpoolNumbersAsync(user.Id, [plain.Material.Id, keyed.Material.Id]);
         Assert.Equal([1, 2], numbers);

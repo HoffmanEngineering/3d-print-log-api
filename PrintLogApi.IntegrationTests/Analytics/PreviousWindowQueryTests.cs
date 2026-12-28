@@ -1,6 +1,7 @@
 ﻿using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
@@ -46,7 +47,7 @@ public class PreviousWindowQueryTests(CustomWebApplicationFactory factory) : ICl
 
     /// <summary>Runs one tab for the current window with and without the comparison, and for the previous window alone.</summary>
     private async Task<(T Compared, T Previous, List<string> ExtraCommands)> RunAsync<T>(
-        long userId, Func<PrintLogContext, AnalyticsFilter, Task<T>> tab)
+        Func<PrintLogContext, AnalyticsFilter, Task<T>> tab)
     {
         async Task<(T Response, List<string> Commands)> Run(AnalyticsFilter filter)
         {
@@ -179,8 +180,8 @@ public class PreviousWindowQueryTests(CustomWebApplicationFactory factory) : ICl
     [Fact]
     public async Task Overview_EveryTileMatchesThePreviousWindow_WithoutItsChartOrHighlights()
     {
-        var (compared, previous, extra) = await RunAsync(await SeedAsync(), (db, f, user) =>
-            new AnalyticsService(db, TimeProvider.System).GetOverview(user, f, Ct));
+        var (compared, previous, extra) = await RunAsync(await SeedAsync(), (db, f, user, workspace) =>
+            new AnalyticsService(db, TimeProvider.System).GetOverview(user, workspace, f, Ct));
 
         AssertPrevious(previous.Tiles.PrintCount.Value, compared.Tiles.PrintCount.Previous);
         AssertPrevious(previous.Tiles.SuccessRatePercent.Value, compared.Tiles.SuccessRatePercent.Previous);
@@ -195,8 +196,8 @@ public class PreviousWindowQueryTests(CustomWebApplicationFactory factory) : ICl
     [Fact]
     public async Task Costs_EveryTileMatchesThePreviousWindow_WithoutItsGroups()
     {
-        var (compared, previous, extra) = await RunAsync(await SeedAsync(), (db, f, user) =>
-            new CostAnalyticsService(db, TimeProvider.System).GetCosts(user, f, Ct));
+        var (compared, previous, extra) = await RunAsync(await SeedAsync(), (db, f, user, workspace) =>
+            new CostAnalyticsService(db, TimeProvider.System).GetCosts(user, workspace, f, Ct));
 
         AssertPrevious(previous.TotalSpend.Value, compared.TotalSpend.Previous);
         AssertPrevious(previous.FilamentSpend.Value, compared.FilamentSpend.Previous);
@@ -210,8 +211,8 @@ public class PreviousWindowQueryTests(CustomWebApplicationFactory factory) : ICl
     [Fact]
     public async Task Printers_FleetUtilizationMatchesThePreviousWindow_WithoutCostsOrMaintenance()
     {
-        var (compared, previous, extra) = await RunAsync(await SeedAsync(), (db, f, user) =>
-            new PrinterAnalyticsService(db, TimeProvider.System).GetPrinters(user, f, Ct));
+        var (compared, previous, extra) = await RunAsync(await SeedAsync(), (db, f, user, workspace) =>
+            new PrinterAnalyticsService(db, TimeProvider.System).GetPrinters(user, workspace, f, Ct));
 
         // The seed has to exercise the exclusions, or a plain average would pass: an idle
         // printer, one with no durations, and an overlap from before the window.
@@ -226,8 +227,8 @@ public class PreviousWindowQueryTests(CustomWebApplicationFactory factory) : ICl
     [Fact]
     public async Task Accuracy_BothMediansMatchThePreviousWindow_WithoutTheByMaterialRead()
     {
-        var (compared, previous, extra) = await RunAsync(await SeedAsync(), (db, f, user) =>
-            new AccuracyAnalyticsService(db, TimeProvider.System).GetAccuracy(user, f, Ct));
+        var (compared, previous, extra) = await RunAsync(await SeedAsync(), (db, f, user, workspace) =>
+            new AccuracyAnalyticsService(db, TimeProvider.System).GetAccuracy(user, workspace, f, Ct));
 
         AssertPrevious(previous.TimeAccuracyMedian.Value, compared.TimeAccuracyMedian.Previous);
         AssertPrevious(previous.MaterialAccuracyMedian.Value, compared.MaterialAccuracyMedian.Previous);
@@ -237,8 +238,8 @@ public class PreviousWindowQueryTests(CustomWebApplicationFactory factory) : ICl
     [Fact]
     public async Task Materials_BothWasteFiguresMatchThePreviousWindow_WithoutItsUsageRows()
     {
-        var (compared, previous, extra) = await RunAsync(await SeedAsync(), (db, f, user) =>
-            new MaterialAnalyticsService(db, TimeProvider.System).GetMaterials(user, f, Ct));
+        var (compared, previous, extra) = await RunAsync(await SeedAsync(), (db, f, user, workspace) =>
+            new MaterialAnalyticsService(db, TimeProvider.System).GetMaterials(user, workspace, f, Ct));
 
         AssertPrevious(previous.WasteGrams.Value, compared.WasteGrams.Previous);
         AssertPrevious(previous.WasteCost.Value, compared.WasteCost.Previous);
@@ -247,8 +248,12 @@ public class PreviousWindowQueryTests(CustomWebApplicationFactory factory) : ICl
     }
 
     private Task<(T Compared, T Previous, List<string> ExtraCommands)> RunAsync<T>(
-        long userId, Func<PrintLogContext, AnalyticsFilter, long, Task<T>> tab) =>
-        RunAsync(userId, (db, f) => tab(db, f, userId));
+        long userId, Func<PrintLogContext, AnalyticsFilter, long, long, Task<T>> tab)
+    {
+        using var scope = factory.Services.CreateScope();
+        var workspaceId = TestCallers.For(scope.ServiceProvider, userId).PersonalWorkspaceId;
+        return RunAsync((db, f) => tab(db, f, userId, workspaceId));
+    }
 
     private static void AssertAtMost(int ceiling, List<string> commands) =>
         Assert.True(commands.Count <= ceiling,

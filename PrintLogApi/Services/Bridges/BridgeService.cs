@@ -464,9 +464,10 @@ public sealed class BridgeService(
             return [];
         }
 
-        var owner = context.DeviceGrants.Where(g => g.Id == bridgeId).Select(g => g.UserId);
+        // A bridge reports only on printers in its own workspace, its grant's (spec section 6.4).
+        var workspace = BridgeWorkspace(bridgeId);
         return (await context.Printers.AsNoTracking()
-                .Where(p => named.Contains(p.Id) && owner.Contains(p.UserId))
+                .Where(p => named.Contains(p.Id) && workspace.Contains(p.WorkspaceId))
                 .Select(p => p.Id)
                 .ToListAsync(ct))
             .ToHashSet();
@@ -561,6 +562,17 @@ public sealed class BridgeService(
     };
 
     private IQueryable<Bridge> Owned(long userId) => context.Bridges.Where(b => b.Grant.UserId == userId);
+
+    /// <summary>
+    /// The bridge's workspace (its grant's), as a subquery: a bridge sees only printers there. A
+    /// grant not yet assigned one (written by the previous release during a deploy) acts in its
+    /// user's personal workspace, as its device token does.
+    /// </summary>
+    private IQueryable<long?> BridgeWorkspace(long bridgeId) => GrantWorkspace(context, bridgeId);
+
+    internal static IQueryable<long?> GrantWorkspace(PrintLogContext context, long grantId) =>
+        context.DeviceGrants.Where(g => g.Id == grantId).Select(g => g.WorkspaceId
+            ?? context.Workspaces.Where(w => w.Kind == WorkspaceKind.Personal && w.CreatedById == g.UserId).Select(w => (long?)w.Id).FirstOrDefault());
 
     public async Task<IReadOnlyList<BridgeDto>> ListAsync(long userId, CancellationToken ct)
         => await ListAsync(userId, bridgeId: null, ct);
@@ -705,13 +717,14 @@ public sealed class BridgeService(
 
         var states = await StatesAsync([bridgeId], ct);
 
-        // The linked printers' current names, in one query. Only the user's own: a printer deleted
-        // since the check-in (or, defensively, anyone else's) has no name.
+        // The linked printers' current names, in one query. Only those in the bridge's workspace: a
+        // printer deleted since the check-in (or, defensively, any other) has no name.
         var linked = states.Select(s => s.Row.PrinterId).OfType<long>().Distinct().ToList();
+        var workspace = BridgeWorkspace(bridgeId);
         var names = linked.Count == 0
             ? []
             : await context.Printers.AsNoTracking()
-                .Where(p => linked.Contains(p.Id) && p.UserId == userId)
+                .Where(p => linked.Contains(p.Id) && workspace.Contains(p.WorkspaceId))
                 .Select(p => new { p.Id, p.Name })
                 .ToDictionaryAsync(p => p.Id, p => p.Name, ct);
 
@@ -755,8 +768,9 @@ public sealed class BridgeService(
             throw Bad("printer_not_found", "printerId is required: one of your printers.");
         }
 
+        var workspace = BridgeWorkspace(bridgeId);
         var printer = await context.Printers
-            .Where(p => p.Id == printerId && p.UserId == userId)
+            .Where(p => p.Id == printerId && workspace.Contains(p.WorkspaceId))
             .Select(p => new { p.Name })
             .SingleOrDefaultAsync(ct)
             ?? throw Bad("printer_not_found", "The printer does not exist or is not yours.");
@@ -785,7 +799,7 @@ public sealed class BridgeService(
             // deleted meanwhile. Either way, say which.
             context.ChangeTracker.Clear();
             await EnsureNotConnectedAsync(userId, entry, ct);
-            if (!await context.Printers.AnyAsync(p => p.Id == printerId && p.UserId == userId, ct))
+            if (!await context.Printers.AnyAsync(p => p.Id == printerId && workspace.Contains(p.WorkspaceId), ct))
             {
                 throw Bad("printer_not_found", "The printer does not exist or is not yours.");
             }

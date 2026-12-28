@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using Xunit;
@@ -30,8 +31,8 @@ public class ComparePreviousTests : IClassFixture<Mcp.McpDataWebApplicationFacto
         var with = Ranged(true);
         with.Normalize();
 
-        var plain = await service.GetCosts(Mcp.McpTestData.MetricsUserId, without, CancellationToken.None);
-        var compared = await service.GetCosts(Mcp.McpTestData.MetricsUserId, with, CancellationToken.None);
+        var plain = await service.GetCosts(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, without, CancellationToken.None);
+        var compared = await service.GetCosts(Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, with, CancellationToken.None);
 
         Assert.Null(plain.TotalSpend.Previous);
         // The current-window figure must be identical either way: comparing must not change
@@ -48,7 +49,7 @@ public class ComparePreviousTests : IClassFixture<Mcp.McpDataWebApplicationFacto
         };
         prior.Normalize();
         var priorResponse = await service.GetCosts(
-            Mcp.McpTestData.MetricsUserId, prior, CancellationToken.None);
+            Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, prior, CancellationToken.None);
 
         Assert.Equal(
             PreviousWindow.Usable(priorResponse.TotalSpend.Value),
@@ -120,7 +121,7 @@ public class ComparePreviousTests : IClassFixture<Mcp.McpDataWebApplicationFacto
         filter.Normalize();
 
         var response = await service.GetMaterials(
-            Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+            Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
 
         // All-time has no preceding window; a delta against nothing is not a number.
         Assert.Null(response.WasteGrams.Previous);
@@ -131,7 +132,7 @@ public class ComparePreviousTests : IClassFixture<Mcp.McpDataWebApplicationFacto
         var ranged = Ranged(true);
         ranged.Normalize();
         var rangedResponse = await service.GetMaterials(
-            Mcp.McpTestData.MetricsUserId, ranged, CancellationToken.None);
+            Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, ranged, CancellationToken.None);
 
         var prior = new AnalyticsFilter
         {
@@ -141,7 +142,7 @@ public class ComparePreviousTests : IClassFixture<Mcp.McpDataWebApplicationFacto
         };
         prior.Normalize();
         var priorResponse = await service.GetMaterials(
-            Mcp.McpTestData.MetricsUserId, prior, CancellationToken.None);
+            Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, prior, CancellationToken.None);
 
         Assert.Equal(
             PreviousWindow.Usable(priorResponse.WasteGrams.Value),
@@ -157,7 +158,7 @@ public class ComparePreviousTests : IClassFixture<Mcp.McpDataWebApplicationFacto
         var current = Ranged(true);
         current.Normalize();
         var currentResponse = await service.GetPrinters(
-            Mcp.McpTestData.MetricsUserId, current, CancellationToken.None);
+            Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, current, CancellationToken.None);
 
         // The prior window computed directly, as its own current window.
         var prior = new AnalyticsFilter
@@ -168,7 +169,7 @@ public class ComparePreviousTests : IClassFixture<Mcp.McpDataWebApplicationFacto
         };
         prior.Normalize();
         var priorResponse = await service.GetPrinters(
-            Mcp.McpTestData.MetricsUserId, prior, CancellationToken.None);
+            Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, prior, CancellationToken.None);
 
         Assert.Equal(
             PreviousWindow.Usable(priorResponse.FleetUtilizationPercent.Value),
@@ -232,7 +233,7 @@ public class ComparePreviousTests : IClassFixture<Mcp.McpDataWebApplicationFacto
         try
         {
             var compared = await analytics.GetOverview(
-                Mcp.McpTestData.MetricsUserId, filter, CancellationToken.None);
+                Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, filter, CancellationToken.None);
 
             // The expected prior count, from a window stated independently of PreviousWindow.
             var independentPrior = new AnalyticsFilter
@@ -244,7 +245,7 @@ public class ComparePreviousTests : IClassFixture<Mcp.McpDataWebApplicationFacto
             independentPrior.Normalize();
 
             var prior = await analytics.GetOverview(
-                Mcp.McpTestData.MetricsUserId, independentPrior, CancellationToken.None);
+                Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, independentPrior, CancellationToken.None);
 
             Assert.Equal(prior.Tiles.PrintCount.Value, compared.Tiles.PrintCount.Previous);
 
@@ -259,7 +260,7 @@ public class ComparePreviousTests : IClassFixture<Mcp.McpDataWebApplicationFacto
             utcSpanWindow.Normalize();
 
             var wrong = await analytics.GetOverview(
-                Mcp.McpTestData.MetricsUserId, utcSpanWindow, CancellationToken.None);
+                Mcp.McpTestData.MetricsUserId, TestCallers.For(scope.ServiceProvider, Mcp.McpTestData.MetricsUserId).PersonalWorkspaceId, utcSpanWindow, CancellationToken.None);
 
             Assert.NotEqual(wrong.Tiles.PrintCount.Value, compared.Tiles.PrintCount.Previous);
         }

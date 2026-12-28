@@ -20,7 +20,7 @@ public sealed class TagSuggestionRanker(PrintLogContext db)
     public const int MaxSuggestions = 5;
     public const double MinScore = 0.5;
 
-    public async Task<IReadOnlyList<TagSuggestion>> RankAsync(long userId, TagReading? reading, CancellationToken ct)
+    public async Task<IReadOnlyList<TagSuggestion>> RankAsync(long workspaceId, TagReading? reading, CancellationToken ct)
     {
         var materialKey = MaterialKey.Normalize(reading?.MaterialType);
         if (reading == null || materialKey.Length == 0)
@@ -29,7 +29,7 @@ public sealed class TagSuggestionRanker(PrintLogContext db)
         }
 
         // Colors goes through a value conversion, so it is projected whole and read in memory.
-        var candidates = await CandidatesQuery(db, userId).ToListAsync(ct);
+        var candidates = await CandidatesQuery(db, workspaceId).ToListAsync(ct);
 
         var brands = new[] { reading.Brand, reading.Manufacturer }
             .Where(b => !string.IsNullOrWhiteSpace(b))
@@ -77,9 +77,9 @@ public sealed class TagSuggestionRanker(PrintLogContext db)
     }
 
     // Kept as a named query so a test can compile it through the SQL Server provider.
-    internal static IQueryable<RankCandidate> CandidatesQuery(PrintLogContext db, long userId) =>
+    internal static IQueryable<RankCandidate> CandidatesQuery(PrintLogContext db, long workspaceId) =>
         db.Filaments.AsNoTracking()
-            .Where(f => f.CreatedById == userId && f.IsActive)
+            .Where(f => f.WorkspaceId == workspaceId && f.IsActive)
             .Select(f => new RankCandidate(
                 f.Id,
                 f.Brand,

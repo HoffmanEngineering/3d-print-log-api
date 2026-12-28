@@ -7,6 +7,7 @@ using PrintLogApi.Extensions;
 using PrintLogApi.Models.DTOs.Moonraker;
 using PrintLogApi.OpenApi;
 using PrintLogApi.Services.Moonraker;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Controllers;
 
@@ -74,7 +75,7 @@ public class MoonrakerController(
 
         try
         {
-            await handler.HandleAsync(userId.Value, dto);
+            await handler.HandleAsync(userId.Value, dto, WorkspaceClaimTypes.BoundWorkspaceId(User));
         }
         catch (PrinterDoesNotExistException)
         {

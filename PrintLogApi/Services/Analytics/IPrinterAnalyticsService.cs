@@ -4,5 +4,6 @@ namespace PrintLogApi.Services.Analytics;
 
 public interface IPrinterAnalyticsService
 {
-    Task<PrintersResponse> GetPrinters(long userId, AnalyticsFilter filter, CancellationToken ct);
+    /// <summary>Over the prints in <paramref name="workspaceId"/>; cost settings are <paramref name="userId"/>'s.</summary>
+    Task<PrintersResponse> GetPrinters(long userId, long workspaceId, AnalyticsFilter filter, CancellationToken ct);
 }

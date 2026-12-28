@@ -6,6 +6,7 @@ using PrintLogApi.Caching;
 using PrintLogApi.Email.Campaigns;
 using PrintLogApi.Models;
 using PrintLogApi.Services.Bridges;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services.DeviceGrants;
 
@@ -14,7 +15,11 @@ namespace PrintLogApi.Services.DeviceGrants;
 /// <paramref name="Superseded"/> is true for a token a re-pair replaced, accepted only during
 /// <see cref="DeviceGrantService.RepairGrace"/> and only for prints and heartbeats (api#287).
 /// </summary>
-public sealed record DeviceGrantIdentity(long GrantId, long UserId, IReadOnlyList<string> Scopes, bool Superseded = false);
+/// <param name="WorkspaceId">
+/// The workspace the device was paired into; its requests act there (spec section 6.7). Null
+/// only for a grant from before workspaces, which then acts in the user's personal workspace.
+/// </param>
+public sealed record DeviceGrantIdentity(long GrantId, long UserId, IReadOnlyList<string> Scopes, bool Superseded = false, long? WorkspaceId = null);
 
 /// <summary>
 /// The outcome of pairing: the grant, the token (shown this once), whether the row is new, and
@@ -160,6 +165,10 @@ public sealed class DeviceGrantService(
             Supersede(grant, now);
         }
 
+        // Phase 0 pairs every device into its user's personal workspace; Phase 1b asks which one
+        // at approval. A re-pair keeps the grant's workspace. (A first pairing for a user with no
+        // personal workspace yet gets one from WorkspaceAssignment in the same save.)
+        grant.WorkspaceId ??= await PersonalWorkspaces.FindAsync(context, userId, ct);
         grant.TokenHash = tokenHash;
         grant.Name = name;
         grant.Scopes = DeviceScopes.Join(scopes);
@@ -387,7 +396,7 @@ public sealed class DeviceGrantService(
         var row = await context.DeviceGrants
             .AsNoTracking()
             .Where(g => g.TokenHash == hash)
-            .Select(g => new { g.Id, g.UserId, g.Scopes, g.PreviousTokenHash })
+            .Select(g => new { g.Id, g.UserId, g.Scopes, g.PreviousTokenHash, g.WorkspaceId })
             .SingleOrDefaultAsync(ct);
 
         if (row is not null)
@@ -403,7 +412,7 @@ public sealed class DeviceGrantService(
                         .SetProperty(g => g.PreviousTokenExpiresAt, (DateTime?)null), ct);
             }
 
-            return new DeviceGrantIdentity(row.Id, row.UserId, DeviceScopes.Split(row.Scopes));
+            return new DeviceGrantIdentity(row.Id, row.UserId, DeviceScopes.Split(row.Scopes), WorkspaceId: row.WorkspaceId);
         }
 
         // A second indexed read, only for a token that is not current: a re-pair's replaced
@@ -412,11 +421,11 @@ public sealed class DeviceGrantService(
         var previous = await context.DeviceGrants
             .AsNoTracking()
             .Where(g => g.PreviousTokenHash == hash)
-            .Select(g => new { g.Id, g.UserId, g.Scopes, g.PreviousTokenExpiresAt })
+            .Select(g => new { g.Id, g.UserId, g.Scopes, g.PreviousTokenExpiresAt, g.WorkspaceId })
             .FirstOrDefaultAsync(ct);
 
         return previous is { PreviousTokenExpiresAt: { } until } && until > clock.GetUtcNow().UtcDateTime
-            ? new DeviceGrantIdentity(previous.Id, previous.UserId, DeviceScopes.Split(previous.Scopes), Superseded: true)
+            ? new DeviceGrantIdentity(previous.Id, previous.UserId, DeviceScopes.Split(previous.Scopes), Superseded: true, WorkspaceId: previous.WorkspaceId)
             : null;
     }
 

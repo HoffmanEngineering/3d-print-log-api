@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Mcp;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
@@ -171,7 +172,7 @@ public class FilamentUsageRederivationTests : IClassFixture<CustomWebApplication
     {
         using var scope = _factory.Services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<IFilamentService>().UpdateOwnMaterialForMcp(
-            IntegrationTestSeeder.TestUserId, id, input, new HashSet<string>(), TestContext.Current.CancellationToken);
+            TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), id, input, new HashSet<string>(), TestContext.Current.CancellationToken);
     }
 
     private async Task<List<PrintFilament>> UsageRowsAsync(Guid filamentId)

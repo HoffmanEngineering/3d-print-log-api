@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Services;
 using SkiaSharp;
@@ -59,7 +60,7 @@ public class FilamentImageServiceTests(CustomWebApplicationFactory factory)
         for (var i = 0; i < count; i++)
         {
             using var png = MakePng(100, 100);
-            var image = await service.AddImageAsync(filament.Id, png, userId, ct);
+            var image = await service.AddImageAsync(filament.Id, png, TestCallers.For(scope.ServiceProvider, userId), ct);
             imageIds.Add(image.Id);
         }
 
@@ -77,7 +78,7 @@ public class FilamentImageServiceTests(CustomWebApplicationFactory factory)
             scope, 3, TestContext.Current.CancellationToken);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            service.ReorderImagesAsync(filamentId, new[] { imageIds[0] }, userId,
+            service.ReorderImagesAsync(filamentId, new[] { imageIds[0] }, TestCallers.For(scope.ServiceProvider, userId),
                 TestContext.Current.CancellationToken));
     }
 
@@ -90,7 +91,7 @@ public class FilamentImageServiceTests(CustomWebApplicationFactory factory)
             scope, 2, TestContext.Current.CancellationToken);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            service.ReorderImagesAsync(filamentId, new[] { imageIds[0], imageIds[0] }, userId,
+            service.ReorderImagesAsync(filamentId, new[] { imageIds[0], imageIds[0] }, TestCallers.For(scope.ServiceProvider, userId),
                 TestContext.Current.CancellationToken));
     }
 
@@ -139,7 +140,7 @@ public class FilamentImageServiceTests(CustomWebApplicationFactory factory)
         var fileIds = new[] { image.FileId, image.ThumbnailFileId }
             .Where(g => g.HasValue).Select(g => g!.Value).ToList();
 
-        await service.DeleteImageAsync(filamentId, imageIds[1], userId,
+        await service.DeleteImageAsync(filamentId, imageIds[1], TestCallers.For(scope.ServiceProvider, userId),
             TestContext.Current.CancellationToken);
 
         Assert.Empty(await context.FilamentImages
@@ -158,7 +159,7 @@ public class FilamentImageServiceTests(CustomWebApplicationFactory factory)
         var (filamentId, imageIds, userId) = await SeedFilamentWithImagesAsync(
             scope, 2, TestContext.Current.CancellationToken);
 
-        await service.DeleteImageAsync(filamentId, imageIds[0], userId,
+        await service.DeleteImageAsync(filamentId, imageIds[0], TestCallers.For(scope.ServiceProvider, userId),
             TestContext.Current.CancellationToken);
 
         var remaining = await context.FilamentImages
@@ -180,7 +181,7 @@ public class FilamentImageServiceTests(CustomWebApplicationFactory factory)
         var (filamentId, imageIds, userId) = await SeedFilamentWithImagesAsync(
             scope, 3, TestContext.Current.CancellationToken);
 
-        await service.SetDefaultImageAsync(filamentId, imageIds[2], userId,
+        await service.SetDefaultImageAsync(filamentId, imageIds[2], TestCallers.For(scope.ServiceProvider, userId),
             TestContext.Current.CancellationToken);
 
         var images = await context.FilamentImages
@@ -201,7 +202,7 @@ public class FilamentImageServiceTests(CustomWebApplicationFactory factory)
 
         using var png = MakePng(50, 50);
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            service.AddImageAsync(filamentId, png, userId,
+            service.AddImageAsync(filamentId, png, TestCallers.For(scope.ServiceProvider, userId),
                 TestContext.Current.CancellationToken));
     }
 }

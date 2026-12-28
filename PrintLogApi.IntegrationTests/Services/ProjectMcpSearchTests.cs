@@ -1,4 +1,5 @@
-﻿using PrintLogApi.Models;
+﻿using PrintLogApi.IntegrationTests.Workspaces;
+using PrintLogApi.Models;
 using PrintLogApi.Services;
 using Xunit;
 
@@ -27,7 +28,7 @@ public class ProjectMcpSearchTests(CustomWebApplicationFactory factory)
         using var scope = factory.Services.CreateScope();
         var projects = scope.ServiceProvider.GetRequiredService<IProjectService>();
 
-        var page = await projects.ListProjectsForMcp(userId, 1, 100, search, null, Ct);
+        var page = await projects.ListProjectsForMcp(TestCallers.For(scope.ServiceProvider, userId), 1, 100, search, null, Ct);
 
         Assert.Equal(expected, page.Items.Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal(expected.Length, page.TotalCount);

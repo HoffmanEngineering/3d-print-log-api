@@ -961,17 +961,30 @@ public class PrintsControllerPatchCompleteTests : IClassFixture<CustomWebApplica
     }
 
     [Fact]
-    public async Task Complete_AsCreatorOnAnotherUsersPrinter_SucceedsAndInvalidatesThePrinterOwnersCache()
+    public async Task Complete_AsCreatorOnAnotherUsersPrinter_IsForbidden_ThePrintFollowsThePrinter()
     {
-        // The test user's print on the secondary user's printer: the caller created the print only.
+        // The test user's print on the secondary user's printer belongs to that printer's
+        // workspace, which the test user is not a member of.
         var foreignPrinterId = await CreatePrinterAsync(IntegrationTestSeeder.SecondaryUserOAuthId);
         var printId = await InsertPrintAsync(foreignPrinterId, IntegrationTestSeeder.TestUserId);
-        var printerOwnerVersionBefore = CacheVersionOf(IntegrationTestSeeder.SecondaryUserId);
 
         var response = await CompleteAsync(printId, new CompletePrintDto { Status = PrintStatus.Success });
 
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Complete_AsPrinterOwnerOnAnotherUsersPrint_SucceedsAndInvalidatesTheCreatorsCache()
+    {
+        // The same print, completed by the printer's owner, who owns its workspace.
+        var foreignPrinterId = await CreatePrinterAsync(IntegrationTestSeeder.SecondaryUserOAuthId);
+        var printId = await InsertPrintAsync(foreignPrinterId, IntegrationTestSeeder.TestUserId);
+        var creatorVersionBefore = CacheVersionOf(IntegrationTestSeeder.TestUserId);
+
+        var response = await CompleteAsync(printId, new CompletePrintDto { Status = PrintStatus.Success }, IntegrationTestSeeder.SecondaryUserOAuthId);
+
         Assert.Equal(PrintStatus.Success, (await ReadAsync(response)).Status);
-        Assert.NotEqual(printerOwnerVersionBefore, CacheVersionOf(IntegrationTestSeeder.SecondaryUserId));
+        Assert.NotEqual(creatorVersionBefore, CacheVersionOf(IntegrationTestSeeder.TestUserId));
     }
 
     #endregion

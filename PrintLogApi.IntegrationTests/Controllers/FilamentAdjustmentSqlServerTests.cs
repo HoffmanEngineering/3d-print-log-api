@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using PrintLogApi.Achievements.Triggers;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Mcp;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Filament;
@@ -141,7 +142,7 @@ public class FilamentAdjustmentSqlServerTests(FilamentAdjustmentSqlServerTests.S
         using (var scope = factory.Services.CreateScope())
         {
             await scope.ServiceProvider.GetRequiredService<IFilamentService>().UpdateOwnMaterialForMcp(
-                IntegrationTestSeeder.TestUserId, filament.Id, new MaterialAttributesInput { DiameterMm = 2.85 },
+                TestCallers.For(scope.ServiceProvider, IntegrationTestSeeder.TestUserId), filament.Id, new MaterialAttributesInput { DiameterMm = 2.85 },
                 new HashSet<string>(), Ct);
         }
 

@@ -747,9 +747,10 @@ public class PrintsControllerBulkTests : IClassFixture<CustomWebApplicationFacto
     }
 
     [Fact]
-    public async Task BulkDelete_AsPrinterOwnerWhoDidNotCreateThePrint_IsForbidden()
+    public async Task BulkDelete_AsCreatorOnAnotherUsersPrinter_IsForbidden()
     {
-        // Delete is creator-only, unlike update. This asymmetry is deliberate.
+        // A print follows its printer's workspace: its creator, who is not a member of the
+        // printer owner's workspace, may not delete it.
         const string creatorOAuthId = "auth0|test-bulk-delete-guest-creator";
         var creatorId = await CreateOtherUserAsync(creatorOAuthId);
 
@@ -763,7 +764,7 @@ public class PrintsControllerBulkTests : IClassFixture<CustomWebApplicationFacto
             printId = print.Id;
         }
 
-        var response = await PostBulkAsync("/api/Prints/bulk-delete", new { printIds = new[] { printId } });
+        var response = await PostBulkAsync("/api/Prints/bulk-delete", new { printIds = new[] { printId } }, creatorOAuthId);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var result = (await response.Content.ReadFromJsonAsync<BulkPrintResultDto>(TestContext.Current.CancellationToken))!;
@@ -786,11 +787,15 @@ public class PrintsControllerBulkTests : IClassFixture<CustomWebApplicationFacto
         var mine = await CreatePrintAsync("Bulk Delete Mixed Mine");
         const long missingId = 999_999_996;
 
+        // Theirs: on their own printer, so in their workspace, not the caller's.
         long theirs;
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<PrintLogContext>();
-            var print = NewPrint("Bulk Delete Mixed Theirs", IntegrationTestSeeder.TestPrinterId, creatorId);
+            var printer = new Printer { Name = "Bulk Delete Mixed Their Printer", Make = "Make", Model = "Model", UserId = creatorId, IsActive = true };
+            db.Printers.Add(printer);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            var print = NewPrint("Bulk Delete Mixed Theirs", printer.Id, creatorId);
             db.Prints.Add(print);
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
             theirs = print.Id;
@@ -882,10 +887,10 @@ public class PrintsControllerBulkTests : IClassFixture<CustomWebApplicationFacto
     }
 
     [Fact]
-    public async Task BulkDelete_InvalidatesThePrinterOwnersCacheToo()
+    public async Task BulkDelete_InvalidatesTheCreatorsCacheToo()
     {
-        // The deleted print ran on the seeded user's printer, so that user's cached
-        // summaries counted it and have to notice it is gone.
+        // Another user's print on the seeded user's printer is in the seeded user's workspace,
+        // so the seeded user may delete it, and the creator's cached summaries have to notice.
         var creatorId = await CreateOtherUserAsync("auth0|test-bulk-delete-cache-creator");
 
         long printId;
@@ -898,25 +903,23 @@ public class PrintsControllerBulkTests : IClassFixture<CustomWebApplicationFacto
             printId = print.Id;
         }
 
-        string printerOwnerBefore;
+        string creatorBefore;
         using (var scope = _factory.Services.CreateScope())
         {
-            printerOwnerBefore = scope.ServiceProvider.GetRequiredService<ICacheVersionService>()
-                .GetUserCacheVersion(IntegrationTestSeeder.TestUserId);
+            creatorBefore = scope.ServiceProvider.GetRequiredService<ICacheVersionService>()
+                .GetUserCacheVersion(creatorId);
         }
 
-        // The creator deletes their own print; delete is creator-only.
-        var response = await PostBulkAsync(
-            "/api/Prints/bulk-delete",
-            new { printIds = new[] { printId } },
-            "auth0|test-bulk-delete-cache-creator");
+        var response = await PostBulkAsync("/api/Prints/bulk-delete", new { printIds = new[] { printId } });
         response.EnsureSuccessStatusCode();
+        var result = (await response.Content.ReadFromJsonAsync<BulkPrintResultDto>(TestContext.Current.CancellationToken))!;
+        Assert.Contains(printId, result.Succeeded);
 
         using (var scope = _factory.Services.CreateScope())
         {
-            Assert.NotEqual(printerOwnerBefore, scope.ServiceProvider
+            Assert.NotEqual(creatorBefore, scope.ServiceProvider
                 .GetRequiredService<ICacheVersionService>()
-                .GetUserCacheVersion(IntegrationTestSeeder.TestUserId));
+                .GetUserCacheVersion(creatorId));
         }
     }
 

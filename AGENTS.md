@@ -29,6 +29,9 @@ This file holds what most tasks need. The rest lives in topic files; read the on
 task before you start. A topic file does not repeat the rules in this one. Put a new rule in the
 file for its topic, and in this file only if most tasks need it.
 
+- `docs/agents/workspaces.md`: before touching ownership, access checks, workspaces or plan limits
+  (`WorkspaceCaller`, `WorkspaceScoping`, `IWorkspaceAccess`, `IPlanLimits`), or adding a query that
+  reads printers, spools, prints, projects or integrations.
 - `docs/agents/caching.md`: before touching `HybridCache`, `IMemoryCache`, `CacheBudget`, the
   grouped feed's cache, the public print index, output caching or response compression.
 - `docs/agents/database.md`: before adding or changing an EF migration, an index, a query that runs

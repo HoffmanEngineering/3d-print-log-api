@@ -17,7 +17,7 @@ public class MoonrakerNotifierHandler(
 {
     private static readonly HashSet<string> PrintEvents = ["started", "cancelled", "error", "complete"];
 
-    public async Task HandleAsync(long userId, PrintEventMessageDto message)
+    public async Task HandleAsync(long userId, PrintEventMessageDto message, long? workspaceId = null)
     {
         if (await DroppedForBridge(userId, message))
         {
@@ -36,7 +36,7 @@ public class MoonrakerNotifierHandler(
             {
                 case "started":
                     telemetry.TrackEvent("Moonraker_Webhook_Started");
-                    await HandlePrintStarted(message, userId);
+                    await HandlePrintStarted(message, userId, workspaceId);
                     break;
                 case "cancelled":
                     telemetry.TrackEvent("Moonraker_Webhook_Cancelled");
@@ -98,7 +98,7 @@ public class MoonrakerNotifierHandler(
         return true;
     }
 
-    private async Task HandlePrintStarted(PrintEventMessageDto data, long userId)
+    private async Task HandlePrintStarted(PrintEventMessageDto data, long userId, long? workspaceId)
     {
         if (data.PrinterId <= 0)
         {
@@ -121,6 +121,7 @@ public class MoonrakerNotifierHandler(
         {
             UserId = userId,
             PrinterId = data.PrinterId,
+            WorkspaceId = workspaceId,
             Source = PrintSource.Moonraker,
             ExternalSource = MoonrakerController.NotifierSource,
             ExternalId = externalId[..Math.Min(externalId.Length, 200)],

@@ -3,14 +3,15 @@ using PrintLogApi.Exceptions;
 using PrintLogApi.Extensions;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Connection;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
-public class ConnectionService(PrintLogContext context, TimeProvider clock) : IConnectionService
+public class ConnectionService(PrintLogContext context, TimeProvider clock, IWorkspaceCallers workspaceCallers, IWorkspaceAccess workspaceAccess) : IConnectionService
 {
     public async Task<(Connection Connection, bool Created)> Upsert(long userId, string instanceId, PutConnectionDto dto, long? deviceGrantId = null, bool keepBridgeLink = false)
     {
-        await RequirePrinter(userId, dto.PrinterId);
+        await RequirePrinter(userId, dto.PrinterId, deviceGrantId);
 
         try
         {
@@ -22,7 +23,7 @@ public class ConnectionService(PrintLogContext context, TimeProvider clock) : IC
 
             // The printer can be deleted between the check above and the save, which fails the
             // FK on PrinterId (#201). Re-checking turns that into the documented 400, not a 500.
-            await RequirePrinter(userId, dto.PrinterId);
+            await RequirePrinter(userId, dto.PrinterId, deviceGrantId);
 
             // The bridge can be revoked between reading it and the save, which fails the FK on
             // BridgeId; the retry reads it again and records none.
@@ -42,16 +43,28 @@ public class ConnectionService(PrintLogContext context, TimeProvider clock) : IC
             {
                 // The printer can also go between the recheck and this save.
                 context.ChangeTracker.Clear();
-                await RequirePrinter(userId, dto.PrinterId);
+                await RequirePrinter(userId, dto.PrinterId, deviceGrantId);
                 throw;
             }
         }
     }
 
-    private async Task RequirePrinter(long userId, long? printerId)
+    /// <summary>
+    /// A connection's printer must be in a workspace where the user manages integrations (spec
+    /// section 5), and a device's connection only in the workspace the device was paired into.
+    /// </summary>
+    private async Task RequirePrinter(long userId, long? printerId, long? deviceGrantId)
     {
-        if (printerId is { } id &&
-            !await context.Printers.AnyAsync(p => p.Id == id && p.UserId == userId))
+        if (printerId is not { } id)
+        {
+            return;
+        }
+
+        var printer = await context.Printers.Where(p => p.Id == id).Select(p => new { p.WorkspaceId }).FirstOrDefaultAsync();
+        var roles = await workspaceCallers.ForUserAsync(userId, null, CancellationToken.None);
+        if (printer is null
+            || !workspaceAccess.Can(roles, printer.WorkspaceId, WorkspaceAction.ManageIntegrations)
+            || (deviceGrantId is { } grantId && !await context.DeviceGrants.AnyAsync(g => g.Id == grantId && (g.WorkspaceId ?? roles.PersonalWorkspaceId) == printer.WorkspaceId)))
         {
             throw new UserCannotAccessPrinterException();
         }

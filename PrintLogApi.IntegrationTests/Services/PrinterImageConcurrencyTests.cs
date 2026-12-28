@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using PrintLogApi.IntegrationTests.Workspaces;
 using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Printer;
 using PrintLogApi.Services;
@@ -62,7 +63,7 @@ public class PrinterImageConcurrencyTests(CustomWebApplicationFactory factory)
         using var scope = _factory.Services.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<IPrinterImageService>();
         using var png = MakePng();
-        await service.AddImageAsync(printerId, png, userId, ct);
+        await service.AddImageAsync(printerId, png, TestCallers.For(scope.ServiceProvider, userId), ct);
     }
 
     [Fact]
@@ -98,7 +99,7 @@ public class PrinterImageConcurrencyTests(CustomWebApplicationFactory factory)
         {
             var service = seedScope.ServiceProvider.GetRequiredService<IPrinterImageService>();
             using var png = MakePng();
-            soleId = (await service.AddImageAsync(printerId, png, userId, ct)).Id;
+            soleId = (await service.AddImageAsync(printerId, png, TestCallers.For(seedScope.ServiceProvider, userId), ct)).Id;
         }
 
         await Task.WhenAll(
@@ -125,7 +126,7 @@ public class PrinterImageConcurrencyTests(CustomWebApplicationFactory factory)
         var service = scope.ServiceProvider.GetRequiredService<IPrinterImageService>();
         try
         {
-            await service.DeleteImageAsync(printerId, imageId, userId, ct);
+            await service.DeleteImageAsync(printerId, imageId, TestCallers.For(scope.ServiceProvider, userId), ct);
         }
         catch (PrintLogApi.Exceptions.DoesNotExistException)
         {

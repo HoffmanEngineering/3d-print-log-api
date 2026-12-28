@@ -738,16 +738,12 @@ public class PrintLogContext : DbContext
             .Property(f => f.MaterialCategoryNickname)
             .HasDefaultValue("filament");
 
-        // A spool number is unique per owner (#174). Filtered, because a spool the previous app
-        // version created during the migration window has none until it is next looked up.
-        modelBuilder.Entity<Filament>()
-            .HasIndex(f => new { f.CreatedById, f.SpoolNumber })
-            .IsUnique()
-            .HasFilter("[SpoolNumber] IS NOT NULL");
+        // A spool number is unique per workspace (#174, then workspaces): the filtered
+        // (WorkspaceId, SpoolNumber) index on the entity. The per-owner one it replaced is gone,
+        // because one user's spools in two workspaces may share a number.
 
-        // Declared explicitly, or EF drops it as redundant with the index above, whose leading
-        // column it is. It is not redundant: that index is filtered, so SQL Server cannot use it
-        // for the plain "this user's filaments" seek every list and summary query starts with.
+        // The plain "this user's filaments" seek (account deletion, the per-user reads not yet
+        // moved to workspaces).
         modelBuilder.Entity<Filament>()
             .HasIndex(f => f.CreatedById)
             .HasDatabaseName("IX_Filaments_CreatedById");
@@ -832,9 +828,29 @@ public class PrintLogContext : DbContext
         // Prints on a printer by start: PrinterPopularityJob's "printed since the cutoff" check and
         // LinkPrintingRows' newest print still printing. Leads with PrinterId, so it replaces the
         // foreign key's own index. Built online by the QueryStoreIndexes migration.
+        //
+        // Also how a workspace reaches its own prints (a print belongs to its printer's
+        // workspace): the owner-view summary, grouped feed, statistics, CSV export, analytics and
+        // sync totals seek it by PrinterId, so it covers what IX_Prints_CreatedById and
+        // IX_Prints_Summary covered for the per-user queries they replaced. Widened online by the
+        // CoverWorkspacePrintQueries migration.
         modelBuilder.Entity<Print>()
             .HasIndex(p => new { p.PrinterId, p.StartDate })
-            .IncludeProperties(p => new { p.Status })
+            .IncludeProperties(p => new
+            {
+                p.Status,
+                p.CreatedById,
+                p.CreatedDate,
+                p.ViewStatus,
+                p.Title,
+                p.ProjectId,
+                p.Source,
+                p.Slicer,
+                p.PrintTimeInSeconds,
+                p.EstimatedPrintTimeInSeconds,
+                p.FilamentUsageMg,
+                p.EstimatedFilamentUsageMg,
+            })
             .HasDatabaseName("IX_Prints_PrinterId_StartDate");
 
         // A narrow copy of what lookups by id read: a spool's usage-row ownership check

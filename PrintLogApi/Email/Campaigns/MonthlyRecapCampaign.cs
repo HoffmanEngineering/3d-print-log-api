@@ -8,6 +8,7 @@ using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Analytics;
 using PrintLogApi.Services.Analytics;
 using PrintLogApi.Services.PlanLimits;
+using PrintLogApi.Workspaces;
 using PrintLogApi.YearRecaps;
 
 namespace PrintLogApi.Email.Campaigns;
@@ -307,10 +308,12 @@ public sealed class MonthlyRecapCampaign(
         return row is not null && (row.IsFinal || row.ComputedAt >= YearRecapCalculator.LocalYear(year, zone).To);
     }
 
-    private Task<OverviewResponse> OverviewAsync(long userId, DateOnly month, TimeZoneInfo zone, CancellationToken ct)
+    private async Task<OverviewResponse> OverviewAsync(long userId, DateOnly month, TimeZoneInfo zone, CancellationToken ct)
     {
         var (from, to) = LocalMonth(month, zone);
-        return analytics.GetOverview(userId, new AnalyticsFilter { FromDate = from, ToDate = to, TimeZone = zone.Id }, ct);
+        // The personal workspace (Phase 0); a user with none yet has no prints in one, and 0 names no workspace.
+        var workspaceId = await PersonalWorkspaces.FindAsync(db, userId, ct) ?? 0;
+        return await analytics.GetOverview(userId, workspaceId, new AnalyticsFilter { FromDate = from, ToDate = to, TimeZone = zone.Id }, ct);
     }
 
     private static string MonthName(DateOnly month) => month.ToString("MMMM", CultureInfo.InvariantCulture);

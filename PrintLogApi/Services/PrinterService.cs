@@ -7,6 +7,7 @@ using PrintLogApi.Models;
 using PrintLogApi.Models.DTOs.Printer;
 using PrintLogApi.PrinterCatalog;
 using PrintLogApi.Profiles;
+using PrintLogApi.Workspaces;
 
 namespace PrintLogApi.Services;
 
@@ -17,7 +18,8 @@ public class PrinterService(
     ILogger<PrinterService> logger,
     ICacheVersionService cacheVersionService,
     Spoolman.ISpoolmanCredentialCache spoolmanCredentials,
-    TimeProvider timeProvider) : IPrinterService
+    TimeProvider timeProvider,
+    IWorkspaceAccess workspaceAccess) : IPrinterService
 {
     /// <summary>
     /// The category a printer gets when none is named. Shared with PrintersController so the web
@@ -469,11 +471,10 @@ public class PrinterService(
     public const int MaxLoadedFilaments = 10;
 
     public async Task<McpPage<PrinterListItem>> ListPrintersForMcp(
-        long userId, int page, int pageSize, CancellationToken ct)
+        WorkspaceCaller caller, int page, int pageSize, CancellationToken ct)
     {
-        // Printer ownership is UserId (Filament ownership is CreatedById - they differ).
         var query = context.Printers.AsNoTracking()
-            .Where(p => p.UserId == userId)
+            .InWorkspace(caller.ActiveWorkspaceId)
             .OrderBy(p => p.Name)
             .ThenBy(p => p.Id);
 
@@ -491,12 +492,13 @@ public class PrinterService(
     }
 
     public async Task<PrinterDetailResult> GetPrinterForMcp(
-        long userId, long printerId, CancellationToken ct)
+        WorkspaceCaller caller, long printerId, CancellationToken ct)
     {
         // The REST printer reads and the spool list apply the same rule.
         var counts = SpoolOwnership.LoadedRowCounts;
         var row = await context.Printers.AsNoTracking()
-            .Where(p => p.Id == printerId && p.UserId == userId) // creator-only; no existence oracle
+            .InWorkspaces(caller.WorkspaceIds)
+            .Where(p => p.Id == printerId) // members only; no existence oracle
             .Select(p => new
             {
                 p.Id,
@@ -691,7 +693,7 @@ public class PrinterService(
     }
 
     public async Task<CreatePrinterResult> CreatePrinterForMcp(
-        long userId, PrinterAttributesInput input, string? idempotencyKey, CancellationToken ct)
+        WorkspaceCaller caller, PrinterAttributesInput input, string? idempotencyKey, CancellationToken ct)
     {
         const string toolName = "create_printer";
 
@@ -707,7 +709,7 @@ public class PrinterService(
         if (idempotencyKey != null)
         {
             fingerprint = McpRequestFingerprint.ComputeCreatePrinter(input);
-            var replay = await FindIdempotentPrinter(userId, toolName, idempotencyKey, fingerprint, ct);
+            var replay = await FindIdempotentPrinter(caller, toolName, idempotencyKey, fingerprint, ct);
             if (replay != null)
             {
                 return replay;
@@ -723,9 +725,16 @@ public class PrinterService(
             catalogModel = await RequireCatalogModel(input.CatalogModelId, ct);
         }
 
+        // Checked after the replay lookup, so a retry of a create that succeeded still replays.
+        if (!workspaceAccess.Can(caller, caller.ActiveWorkspaceId, WorkspaceAction.ManagePrinters))
+        {
+            throw McpToolException.Forbidden("Your role in this workspace cannot add printers.");
+        }
+
         var printer = new Printer
         {
-            UserId = userId,
+            UserId = caller.UserId,
+            WorkspaceId = caller.ActiveWorkspaceId,
             Make = input.Make,
             Model = input.Model,
             Name = input.Name,
@@ -777,7 +786,7 @@ public class PrinterService(
         {
             try
             {
-                await CreatePrinterWithIdempotencyRecord(printer, userId, idempotencyKey, fingerprint, ct);
+                await CreatePrinterWithIdempotencyRecord(printer, caller.UserId, idempotencyKey, fingerprint, ct);
             }
             catch (DbUpdateException)
             {
@@ -788,7 +797,7 @@ public class PrinterService(
                 // entirely — rethrow rather than reporting every write failure as an
                 // idempotency problem.
                 context.ChangeTracker.Clear();
-                var concurrent = await FindIdempotentPrinter(userId, toolName, idempotencyKey, fingerprint, ct);
+                var concurrent = await FindIdempotentPrinter(caller, toolName, idempotencyKey, fingerprint, ct);
                 if (concurrent != null)
                 {
                     return concurrent;
@@ -798,13 +807,13 @@ public class PrinterService(
         }
 
         telemetry.TrackEvent("McpPrinterAdded");
-        cacheVersionService.InvalidateUserCache(userId);
+        cacheVersionService.InvalidateResourceCaches(caller.UserId, printer.WorkspaceId);
 
         // Re-read through the read projection rather than mapping the tracked entity: it is the
         // one place that knows how to render loaded filaments (which this path deliberately
         // never loads), so create, update and get_printer can never drift in shape.
         return new CreatePrinterResult(
-            await GetPrinterForMcp(userId, printer.Id, ct), WasReplayed: false);
+            await GetPrinterForMcp(caller, printer.Id, ct), WasReplayed: false);
     }
 
     /// <summary>
@@ -832,8 +841,9 @@ public class PrinterService(
     }
 
     private async Task<CreatePrinterResult?> FindIdempotentPrinter(
-        long userId, string toolName, string key, string? fingerprint, CancellationToken ct)
+        WorkspaceCaller caller, string toolName, string key, string? fingerprint, CancellationToken ct)
     {
+        var userId = caller.UserId;
         var record = await context.McpIdempotencyRecords.AsNoTracking()
             .FirstOrDefaultAsync(r => r.UserId == userId && r.ToolName == toolName && r.IdempotencyKey == key, ct);
         if (record == null)
@@ -854,13 +864,13 @@ public class PrinterService(
         // Short-circuit order is load-bearing: the null test stays on the left so the query is
         // still skipped entirely when the id is absent.
         if (record.CreatedPrinterId is not { } printerId
-            || !await context.Printers.AnyAsync(p => p.Id == printerId && p.UserId == userId, ct))
+            || !await context.Printers.InWorkspaces(caller.WorkspaceIds).AnyAsync(p => p.Id == printerId, ct))
         {
             throw McpToolException.NotFound("The prior result for this idempotency key no longer exists.");
         }
 
         return new CreatePrinterResult(
-            await GetPrinterForMcp(userId, printerId, ct), WasReplayed: true);
+            await GetPrinterForMcp(caller, printerId, ct), WasReplayed: true);
     }
 
     /// <summary>
@@ -892,7 +902,7 @@ public class PrinterService(
     }
 
     public async Task<PrinterDetailResult> UpdatePrinterForMcp(
-        long userId, long printerId, PrinterAttributesInput input, ISet<string>? clear, CancellationToken ct)
+        WorkspaceCaller caller, long printerId, PrinterAttributesInput input, ISet<string>? clear, CancellationToken ct)
     {
         clear ??= new HashSet<string>();
 
@@ -907,10 +917,16 @@ public class PrinterService(
         // No Include of LoadedFilaments, deliberately: what is never loaded can never be marked
         // modified, so the loaded-state invariant does not depend on the patch code being careful.
         var printer = await context.Printers
-            .FirstOrDefaultAsync(p => p.Id == printerId && p.UserId == userId, ct);
+            .InWorkspaces(caller.WorkspaceIds)
+            .FirstOrDefaultAsync(p => p.Id == printerId, ct);
         if (printer == null)
         {
             throw McpToolException.NotFound("Printer not found.");
+        }
+
+        if (!workspaceAccess.Can(caller, printer.WorkspaceId, WorkspaceAction.ManagePrinters))
+        {
+            throw McpToolException.Forbidden("Your role in this workspace cannot edit printers.");
         }
 
         // Resolve the category BEFORE any mutation: an unknown nickname must reject the whole
@@ -948,9 +964,9 @@ public class PrinterService(
         await context.SaveChangesAsync(ct);
 
         telemetry.TrackEvent("McpPrinterEdit");
-        cacheVersionService.InvalidateUserCache(userId);
+        cacheVersionService.InvalidateResourceCaches(caller.UserId, printer.WorkspaceId);
 
-        return await GetPrinterForMcp(userId, printer.Id, ct);
+        return await GetPrinterForMcp(caller, printer.Id, ct);
     }
 
     private static void PatchString(Action<string?> set, string? value, bool clear = false)

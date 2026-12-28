@@ -15,7 +15,7 @@ public enum SpoolmanCredentialStatus
 
 /// <summary>What a secret hash resolves to. Immutable, so HybridCache may share the instance.</summary>
 [ImmutableObject(true)]
-public sealed record SpoolmanCredential(SpoolmanCredentialStatus Status, Guid ConnectionId, long UserId, long? PrinterId)
+public sealed record SpoolmanCredential(SpoolmanCredentialStatus Status, Guid ConnectionId, long UserId, long? PrinterId, long? WorkspaceId = null)
 {
     public static readonly SpoolmanCredential Unknown = new(SpoolmanCredentialStatus.Unknown, Guid.Empty, 0, null);
 }
@@ -85,7 +85,7 @@ public sealed class SpoolmanCredentialCache(HybridCache cache, CachedComputation
                     var row = await services.GetRequiredService<PrintLogContext>().SpoolmanConnections
                         .AsNoTracking()
                         .Where(c => c.SecretHash == state.secretHash)
-                        .Select(c => new { c.Id, c.UserId, c.PrinterId, c.RevokedAt, c.DisabledAt })
+                        .Select(c => new { c.Id, c.UserId, c.PrinterId, c.RevokedAt, c.DisabledAt, c.WorkspaceId })
                         .SingleOrDefaultAsync(innerToken);
 
                     if (row is null)
@@ -96,7 +96,7 @@ public sealed class SpoolmanCredentialCache(HybridCache cache, CachedComputation
                     var status = row.RevokedAt.HasValue
                         ? SpoolmanCredentialStatus.Revoked
                         : row.DisabledAt.HasValue ? SpoolmanCredentialStatus.Disabled : SpoolmanCredentialStatus.Valid;
-                    return new SpoolmanCredential(status, row.Id, row.UserId, row.PrinterId);
+                    return new SpoolmanCredential(status, row.Id, row.UserId, row.PrinterId, row.WorkspaceId);
                 }, token),
                 Options,
                 cancellationToken: ct);
